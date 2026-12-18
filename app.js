@@ -9,8 +9,11 @@ const FLUSH_DELAY_MS = 400;
 
 const DEFAULT_STATE = {
   version: 1,
-  people: ["Player 1", "Player 2"],
+  people: ["Larry", "Arwen"],
   avatars: ["🐶", "🐷"],
+  // Google account of each player, so each phone knows who's signed in.
+  // Lives only in the private shared data, never in this public code.
+  emails: [null, null],
   together: null, // "YYYY-MM-DD" you got together: drives the big heart
   tasks: [
     { id: "gym", name: "Gym", emoji: "🏋️", target: 1, owner: "both" },
@@ -126,6 +129,7 @@ function normalize(d) {
   d.specials = Array.isArray(d.specials) ? d.specials : [];
   if (d.periodPerson !== 0 && d.periodPerson !== 1) d.periodPerson = null;
   d.avatars = Array.isArray(d.avatars) && d.avatars.length === 2 ? d.avatars : clone(DEFAULT_STATE.avatars);
+  d.emails = Array.isArray(d.emails) && d.emails.length === 2 ? d.emails : [null, null];
   if (typeof d.together !== "string") d.together = null;
   d.moods = d.moods && typeof d.moods === "object" ? d.moods : {};
   d.miss = d.miss && typeof d.miss === "object" ? d.miss : {};
@@ -926,7 +930,7 @@ function openSettings(focusId) {
 function askWho() {
   const box = $("whoChoices");
   box.replaceChildren(...[0, 1].map(p =>
-    h("button", { class: "who-btn p" + p, value: String(p), onclick: () => { cfg.me = p; render(); } },
+    h("button", { class: "who-btn p" + p, value: String(p), onclick: () => { claimPlayer(p); render(); } },
       avatarEl(p, "who-mascot", "happy"), h("span", {}, state.people[p]))));
   $("whoDialog").showModal();
 }
@@ -1014,9 +1018,34 @@ async function onData(data, fromCache) {
   if (remote) announce(remote, next);
   remote = next;
   rebuild();
+  const known = resolveMe();
   render();
   setStatus("");
-  if (cfg.me === null && !$("whoDialog").open) askWho();
+  if (!known) {
+    // Not linked yet: link this account to the player this phone already uses, or ask once.
+    if (cfg.me !== null) claimPlayer(cfg.me);
+    else if (!$("whoDialog").open) askWho();
+  }
+}
+
+const myEmail = () => ((user && user.email) || "").toLowerCase();
+
+// Pick this phone's player from the signed-in Google account. True if linked.
+function resolveMe() {
+  const i = state.emails.findIndex(e => e && e.toLowerCase() === myEmail());
+  if (i < 0) return false;
+  if (cfg.me !== i) cfg.me = i;
+  return true;
+}
+
+// Link the signed-in Google account to player p (and unlink it from the other).
+function claimPlayer(p) {
+  const email = myEmail();
+  if (!email) return;
+  cfg.me = p;
+  doOp(s => {
+    s.emails = [0, 1].map(i => (i === p ? email : (s.emails[i] || "").toLowerCase() === email ? null : s.emails[i]));
+  }, `${state.people[p]} is ${email}`);
 }
 
 // ---------- boot ----------
