@@ -419,3 +419,8 @@ dialog.signin { text-align: center; width: min(380px, calc(100vw - 32px)); paddi
 .cal-row .more { font-size: 8px; font-weight: 700; color: var(--muted); margin-left: 1px; }
 .cal-row .stamp { font-size: 11px; }
 .cal-day.future .cal-rows, .cal-day.outside.future .cal-rows { visibility: hidden; }
+
+/* repeating todos (💩): a tally instead of a checkmark */
+.count.tally { color: var(--c); font-size: 1.05rem; }
+.check.plus { color: var(--muted); font-size: 1.1rem; font-weight: 600; }
+.cal-row .times { font-size: 7px; font-weight: 700; color: var(--ink); vertical-align: baseline; margin-left: -1px; }

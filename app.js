@@ -17,9 +17,10 @@ const DEFAULT_STATE = {
   together: null, // "YYYY-MM-DD" you got together: drives the big heart
   tasks: [
     { id: "gym", name: "Gym", emoji: "🏋️", target: 1, owner: "both" },
-    { id: "veg", name: "Eat vegetables", emoji: "🥦", target: 2, owner: "both" },
-    { id: "water", name: "Drink water", emoji: "💧", target: 6, owner: "both" },
-    { id: "bathroom", name: "Bathroom", emoji: "💩", target: 1, owner: "both" },
+    { id: "veg", name: "Eat vegetables", emoji: "🥦", target: 1, owner: "both" },
+    { id: "water", name: "Drink water", emoji: "💧", target: 1, owner: "both" },
+    // repeat: keeps counting (×1, ×2, …) and is done after the first
+    { id: "bathroom", name: "Bathroom", emoji: "💩", target: 1, owner: "both", repeat: true },
   ],
   // checks[date][personIndex][taskId] = count
   checks: {},
@@ -219,7 +220,8 @@ function opCheck(date, person, taskId, delta) {
     if (!task) return;
     const day = (s.checks[date] ||= {});
     const mine = (day[person] ||= {});
-    const n = Math.max(0, Math.min((mine[taskId] || 0) + delta, task.target));
+    const cap = task.repeat ? 99 : task.target;
+    const n = Math.max(0, Math.min((mine[taskId] || 0) + delta, cap));
     if (n) mine[taskId] = n; else delete mine[taskId];
     if (!Object.keys(mine).length) delete day[person];
     if (!Object.keys(day).length) delete s.checks[date];
@@ -613,7 +615,8 @@ function dayCell(k, today, cyc, outside) {
       kids = [h("span", { class: "stamp" }, state.avatars[p])];
     } else if (did.length) {
       const fit = did.length > 3 ? 2 : 3;
-      kids = did.slice(0, fit).map(x => h("span", { class: x.n >= x.t.target ? "" : "partial" }, x.t.emoji));
+      kids = did.slice(0, fit).map(x => h("span", { class: x.n >= x.t.target ? "" : "partial" }, x.t.emoji,
+        x.t.repeat && x.n > 1 ? h("sub", { class: "times" }, x.n) : null));
       if (did.length > fit) kids.push(h("span", { class: "more" }, "+" + (did.length - fit)));
     }
     return h("span", { class: "cal-row p" + p + (kids.length ? "" : " empty") }, kids);
@@ -742,10 +745,10 @@ function taskRow(p, t, date) {
   const n = countFor(state, date, p, t.id);
   const done = n >= t.target;
   const s = streak(state, p, t, date);
-  const multi = t.target > 1;
+  const multi = t.target > 1 || !!t.repeat;
   const tap = e => {
-    if (multi && done) return setStatus("All done for today. Use − to undo.");
-    const up = !done;
+    if (multi && done && !t.repeat) return setStatus("All done for today. Use − to undo.");
+    const up = t.repeat || !done;
     const wasAll = dayProgress(state, date, p) >= 1;
     if (up) { justTapped = `${date}|${p}|${t.id}`; burst(e.clientX, e.clientY, [t.emoji].concat(sparkFor(p))); }
     opCheck(date, p, t.id, up ? 1 : -1);
@@ -757,10 +760,12 @@ function taskRow(p, t, date) {
       h("span", { class: "emoji" }, t.emoji),
       h("span", { class: "tname" }, t.name,
         s >= 2 ? h("span", { class: "streak", title: `${s}-day streak` }, `🔥${s}`) : null),
-      multi
+      t.repeat
+        ? (n ? h("span", { class: "count tally" }, `×${n}`) : h("span", { class: "check plus" }, "+"))
+        : multi
         ? h("span", { class: "count" }, `${n}/${t.target}`)
         : h("span", { class: "check" }, done ? "✓" : ""),
-      multi ? h("span", { class: "bar", style: `--pct:${n / t.target}` }) : null,
+      multi && !t.repeat ? h("span", { class: "bar", style: `--pct:${n / t.target}` }) : null,
     ),
     multi && n > 0
       ? h("button", { class: "minus", "aria-label": `Undo one ${t.name}`, onclick: () => opCheck(date, p, t.id, -1) }, "−")
@@ -810,8 +815,9 @@ function renderSettings() {
         onchange: e => opEditTask(t.id, { emoji: e.target.value.trim() || "✅" }) }),
       h("input", { class: "grow", value: t.name, maxlength: 40, "aria-label": "Name",
         onchange: e => e.target.value.trim() && opEditTask(t.id, { name: e.target.value.trim() }) }),
-      h("input", { type: "number", min: 1, max: 50, value: t.target, class: "num", "aria-label": "Times a day",
-        onchange: e => opEditTask(t.id, { target: clampTarget(e.target.value) }) }),
+      h("label", { class: "check-label", title: "Count every time, e.g. 💩" },
+        h("input", { type: "checkbox", checked: !!t.repeat,
+          onchange: e => opEditTask(t.id, { repeat: e.target.checked, target: 1 }) }), "🔁 repeats"),
       h("select", { "aria-label": "For", onchange: e => opEditTask(t.id, { owner: parseOwner(e.target.value) }) },
         ownerOptions(t.owner)),
       h("span", { class: "row-btns" },
@@ -856,7 +862,6 @@ function renderSettings() {
   });
 }
 
-const clampTarget = v => Math.max(1, Math.min(50, parseInt(v, 10) || 1));
 
 function moveTask(id, dir) {
   doOp(s => {
@@ -895,11 +900,12 @@ function wireSettings() {
       id: Math.random().toString(36).slice(2, 10),
       name: name.slice(0, 40),
       emoji: $("newEmoji").value.trim() || "✅",
-      target: clampTarget($("newTarget").value),
+      target: 1,
+      repeat: $("newRepeat").checked,
       owner: parseOwner($("newOwner").value),
     };
     doOp(s => { if (!findTask(s, task.id)) s.tasks.push(clone(task)); }, `Add todo ${task.emoji} ${task.name}`);
-    $("newName").value = ""; $("newEmoji").value = ""; $("newTarget").value = 1;
+    $("newName").value = ""; $("newEmoji").value = ""; $("newRepeat").checked = false;
     renderSettings();
   };
   $("periodPerson").onchange = e => {
