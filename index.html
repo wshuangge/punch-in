@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f6f1ea">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Punch In">
+  <title>Punch In</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>👊</text></svg>">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <h1>Punch In</h1>
+    <button id="settingsBtn" class="icon-btn" aria-label="Settings">⚙︎</button>
+  </header>
+
+  <nav class="day-nav">
+    <button id="prevDay" class="icon-btn" aria-label="Previous day">‹</button>
+    <div class="day-label">
+      <div id="dayName"></div>
+      <button id="todayBtn" class="link-btn" hidden>back to today</button>
+    </div>
+    <button id="nextDay" class="icon-btn" aria-label="Next day">›</button>
+  </nav>
+
+  <section id="week" class="week" aria-label="This week"></section>
+
+  <main id="board" class="board"></main>
+
+  <p id="status" class="status" role="status"></p>
+
+  <!-- First run: connect to the GitHub data repo -->
+  <dialog id="setupDialog">
+    <form id="setupForm" class="settings">
+      <h2>Connect to GitHub</h2>
+      <p class="hint">Punch In keeps your data in <code>data.json</code> inside a private GitHub repo. This is saved only on this device.</p>
+      <label class="stack">Data repo (owner/name)
+        <input id="setupRepo" placeholder="wshuangge/punch-in-data" required pattern="[\w.\-]+/[\w.\-]+">
+      </label>
+      <label class="stack">Access token
+        <input id="setupToken" type="password" placeholder="github_pat_…" required autocomplete="off">
+      </label>
+      <p class="hint">Fine-grained token with <em>Contents: Read and write</em> on that repo only. See the README.</p>
+      <p id="setupError" class="error" hidden></p>
+      <div class="dialog-actions">
+        <button class="primary" type="submit">Connect</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Who is using this phone? -->
+  <dialog id="whoDialog">
+    <form method="dialog">
+      <h2>Who's this?</h2>
+      <p>This phone will punch in as:</p>
+      <div id="whoChoices" class="who-choices"></div>
+    </form>
+  </dialog>
+
+  <!-- Settings -->
+  <dialog id="settingsDialog">
+    <form method="dialog" class="settings">
+      <h2>Settings</h2>
+
+      <h3>Names</h3>
+      <div class="names">
+        <input id="name0" maxlength="20" aria-label="Person 1 name">
+        <input id="name1" maxlength="20" aria-label="Person 2 name">
+      </div>
+      <p class="hint">This phone is <strong id="meName"></strong>. <button type="button" id="switchMe" class="link-btn">switch</button></p>
+
+      <h3>Todos</h3>
+      <ul id="taskList" class="task-list"></ul>
+
+      <h3>Add a todo</h3>
+      <div class="add-row">
+        <input id="newEmoji" class="emoji-input" maxlength="8" placeholder="✅" aria-label="Emoji">
+        <input id="newName" maxlength="40" placeholder="e.g. Stretch 10 min" aria-label="Todo name">
+      </div>
+      <div class="add-row">
+        <label>Times a day <input id="newTarget" type="number" min="1" max="50" value="1"></label>
+        <label>For <select id="newOwner"></select></label>
+        <button type="button" id="addTask" class="primary">Add</button>
+      </div>
+
+      <h3>Connection</h3>
+      <p class="hint">Data: <code id="repoName"></code> <button type="button" id="disconnect" class="link-btn">disconnect</button></p>
+
+      <div class="dialog-actions">
+        <button value="close" class="primary">Done</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="app.js"></script>
+</body>
+</html>
