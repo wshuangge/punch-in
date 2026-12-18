@@ -38,6 +38,8 @@ const DEFAULT_STATE = {
 const cfg = {
   get me() { const v = localStorage.getItem("punchin.me"); return v === null ? null : Number(v); },
   set me(v) { localStorage.setItem("punchin.me", String(v)); },
+  get holidays() { return localStorage.getItem("punchin.holidays") !== "0"; },
+  set holidays(v) { localStorage.setItem("punchin.holidays", v ? "1" : "0"); },
   get notify() { return localStorage.getItem("punchin.notify") !== "0"; },
   set notify(v) { localStorage.setItem("punchin.notify", v ? "1" : "0"); },
   get showPeriod() { return localStorage.getItem("punchin.showPeriod") !== "0"; },
@@ -716,10 +718,16 @@ function renderSpecials(today) {
   const chips = state.specials
     .map(sp => ({ sp, sum: specialSummary(sp, today) }))
     .filter(x => x.sum)
-    .sort((a, b) => a.sum.sort - b.sum.sort)
-    .map(({ sp, sum }) => h("span", { class: "chip" },
-      h("span", { class: "chip-emoji" }, sp.emoji), h("strong", {}, sp.name), " ", h("span", { class: "muted" }, sum.text)));
-  $("specials").replaceChildren(...chips);
+    .map(({ sp, sum }) => ({ sort: sum.sort, el: h("span", { class: "chip" },
+      h("span", { class: "chip-emoji" }, sp.emoji), h("strong", {}, sp.name), " ", h("span", { class: "muted" }, sum.text)) }));
+  for (let i = 0; i <= 14; i++) {
+    const d = addDays(today, i);
+    for (const x of holidaysOn(d)) chips.push({ sort: i + 0.5, el: h("span", { class: "chip holiday" },
+      h("span", { class: "chip-emoji" }, x.emoji), h("strong", {}, x.name), " ",
+      h("span", { class: "muted" }, i === 0 ? "今天 🎉" : i === 1 ? "明天" : `${i} 天后`)) });
+  }
+  chips.sort((a, b) => a.sort - b.sort);
+  $("specials").replaceChildren(...chips.map(c => c.el));
   $("specials").hidden = !chips.length;
 }
 
@@ -751,9 +759,77 @@ function dayCell(k, today, cyc, outside) {
   },
     h("span", { class: "wn" }, d.getDate()),
     h("span", { class: "pies" }, pies),
+    holidaysOn(k).length ? h("span", { class: "hmark", title: holidaysOn(k).map(x => x.name).join(" · ") }, holidaysOn(k)[0].emoji) : null,
     mark ? h("span", { class: "mark" }, mark) : null,
   );
 }
+
+// ---------- holidays (computed here: Chinese lunar, couples, US) ----------
+// Nothing is fetched: fixed dates, "nth weekday" rules, Easter, the Qingming
+// solar term, and lunar dates via the browser's built-in Chinese calendar.
+const holidayCache = {};
+const nthWeekday = (y, m, wd, n) => {           // n-th weekday (0=Sun) of month m (1-12); n=-1 = last
+  if (n > 0) { const first = new Date(y, m - 1, 1); return dateKey(new Date(y, m - 1, 1 + ((wd - first.getDay() + 7) % 7) + (n - 1) * 7)); }
+  const last = new Date(y, m, 0); return dateKey(new Date(y, m - 1, last.getDate() - ((last.getDay() - wd + 7) % 7)));
+};
+function easter(y) {                            // Anonymous Gregorian algorithm
+  const a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4;
+  const f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3), h = (19 * a + b - d - g + 15) % 30;
+  const i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const month = Math.floor((h + l - 7 * m + 114) / 31), day = ((h + l - 7 * m + 114) % 31) + 1;
+  return dateKey(new Date(y, month - 1, day));
+}
+function lunarDates(y) {                        // "m-d" (regular lunar months) -> Gregorian date in year y
+  const out = {};
+  try {
+    const f = new Intl.DateTimeFormat("en-u-ca-chinese", { month: "numeric", day: "numeric" });
+    if (f.resolvedOptions().calendar !== "chinese") return out;
+    for (let t = new Date(y, 0, 1); t.getFullYear() === y; t.setDate(t.getDate() + 1)) {
+      const parts = f.formatToParts(t);
+      const mo = parts.find(x => x.type === "month").value, da = parts.find(x => x.type === "day").value;
+      if (/^\d+$/.test(mo) && !out[`${mo}-${da}`]) out[`${mo}-${da}`] = dateKey(t);  // skip leap months ("6bis")
+    }
+  } catch (_) { /* no Chinese calendar support: lunar holidays just don't show */ }
+  return out;
+}
+function holidaysOfYear(y) {
+  if (holidayCache[y]) return holidayCache[y];
+  const map = {}, add = (date, emoji, name) => { if (date) (map[date] ||= []).push({ emoji, name }); };
+  const md = (m, d) => dateKey(new Date(y, m - 1, d));
+  // Chinese traditional (lunar)
+  const lunar = lunarDates(y);
+  if (lunar["1-1"]) add(addDays(lunar["1-1"], -1), "🧨", "除夕");
+  add(lunar["1-1"], "🧧", "春节");
+  add(lunar["1-15"], "🏮", "元宵节");
+  add(lunar["5-5"], "🐉", "端午节");
+  add(lunar["7-7"], "💞", "七夕");
+  add(lunar["8-15"], "🥮", "中秋节");
+  add(lunar["9-9"], "🌼", "重阳节");
+  const yy = y % 100;                           // Qingming solar term (21st century)
+  add(md(4, Math.floor(yy * 0.2422 + 4.81) - Math.floor((yy - 1) / 4)), "🌿", "清明节");
+  // Couples
+  add(md(2, 14), "💝", "情人节");
+  add(md(5, 20), "💌", "520");
+  // US
+  add(md(1, 1), "🎉", "元旦");
+  add(nthWeekday(y, 1, 1, 3), "✊", "马丁·路德·金纪念日");
+  add(nthWeekday(y, 2, 1, 3), "🇺🇸", "总统日");
+  add(easter(y), "🐣", "复活节");
+  add(nthWeekday(y, 5, 0, 2), "💐", "母亲节");
+  add(nthWeekday(y, 5, 1, -1), "🇺🇸", "阵亡将士纪念日");
+  add(nthWeekday(y, 6, 0, 3), "👔", "父亲节");
+  add(md(6, 19), "🇺🇸", "六月节");
+  add(md(7, 4), "🎆", "美国独立日");
+  add(nthWeekday(y, 9, 1, 1), "🛠️", "劳动节");
+  add(md(10, 31), "🎃", "万圣节");
+  add(md(11, 11), "🎖️", "退伍军人节");
+  add(nthWeekday(y, 11, 4, 4), "🦃", "感恩节");
+  add(md(12, 24), "🎁", "平安夜");
+  add(md(12, 25), "🎄", "圣诞节");
+  add(md(12, 31), "🥂", "跨年夜");
+  return (holidayCache[y] = map);
+}
+const holidaysOn = date => (cfg.holidays ? holidaysOfYear(parseKey(date).getFullYear())[date] || [] : []);
 
 // ---------- todo colors (for the calendar pies) ----------
 const EMOJI_COLORS = {
@@ -845,9 +921,11 @@ function renderCalendar(today, cyc) {
 }
 
 function renderExtras(box, date, today, cyc) {
-  const parts = specialsOn(state, date).map(sp =>
+  const parts = holidaysOn(date).map(x => h("div", { class: "extra-line" },
+    h("span", { class: "chip-emoji" }, x.emoji), h("strong", {}, x.name)));
+  parts.push(...specialsOn(state, date).map(sp =>
     h("div", { class: "extra-line" }, h("span", { class: "chip-emoji" }, sp.emoji),
-      h("strong", {}, sp.name), " ", h("span", { class: "muted" }, specialLabelOn(sp, date))));
+      h("strong", {}, sp.name), " ", h("span", { class: "muted" }, specialLabelOn(sp, date)))));
   if (state.together && state.together < date && occurrenceIn({ date: state.together }, parseKey(date).getFullYear()) === date) {
     const yrs = parseKey(date).getFullYear() - parseKey(state.together).getFullYear();
     parts.unshift(h("div", { class: "extra-line" }, h("span", { class: "chip-emoji" }, "💕"),
@@ -1025,6 +1103,7 @@ function renderSettings() {
 
   $("showPeriod").checked = cfg.showPeriod;
   $("notifyToggle").checked = cfg.notify;
+  $("holidaysToggle").checked = cfg.holidays;
   $("notifyWho").textContent = state.people[1 - me()];
   $("notifyRow").hidden = !window.PUNCHIN_NOTIFY_URL;
   $("showPeriodRow").hidden = !tracked(state).length;
@@ -1100,6 +1179,7 @@ function wireSettings() {
   };
   $("showPeriod").onchange = e => { cfg.showPeriod = e.target.checked; render(); };
   $("notifyToggle").onchange = e => { cfg.notify = e.target.checked; };
+  $("holidaysToggle").onchange = e => { cfg.holidays = e.target.checked; render(); };
   $("addSpecial").onclick = () => {
     const name = $("spName").value.trim(), date = $("spDate").value;
     if (!name) { $("spName").focus(); return; }

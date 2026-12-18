@@ -457,3 +457,8 @@ dialog.signin { text-align: center; width: min(380px, calc(100vw - 32px)); paddi
 .task.resting .task-main { background: var(--rose-soft); }
 .task.resting .check { background: var(--card); border-color: var(--rose); font-size: .85rem; }
 .rest-tag { margin-left: 8px; font-size: .72rem; font-weight: 700; color: var(--rose); background: #fff; border-radius: 999px; padding: 1px 7px; }
+
+/* holidays: emoji in the calendar cell's top-right, chips on Home */
+.hmark { position: absolute; top: -3px; right: 0; font-size: .72rem; }
+.cal-day.ovulation .hmark { right: 8px; }
+.chip.holiday { border-color: var(--p0-soft); background: #fffaf0; }
