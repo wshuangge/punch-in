@@ -462,3 +462,8 @@ dialog.signin { text-align: center; width: min(380px, calc(100vw - 32px)); paddi
 .hmark { position: absolute; top: -3px; right: 0; font-size: .72rem; }
 .cal-day.ovulation .hmark { right: 8px; }
 .chip.holiday { border-color: var(--p0-soft); background: #fffaf0; }
+
+/* future days can be opened to see what's coming */
+.cal-day.future { cursor: pointer; }
+.cal-day.future.sel .wn { color: var(--ink); opacity: 1; }
+.future-note { text-align: center; color: var(--muted); padding: 18px 0 6px; font-weight: 600; }

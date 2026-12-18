@@ -631,7 +631,6 @@ function render() {
   if (!state) return;
   setTimeout(() => { justTapped = null; }, 0);
   const today = todayKey();
-  if (viewDate > today) viewDate = today;
 
   $("todayLabel").textContent = parseKey(today).toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" });
   $("tab-home").hidden = tab !== "home";
@@ -650,13 +649,15 @@ function render() {
     renderBoard($("homeBoard"), today);
   } else {
     const pretty = parseKey(viewDate).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
-    const rel = viewDate === today ? "Today" : viewDate === addDays(today, -1) ? "Yesterday" : "";
+    const ahead = daysBetween(today, viewDate);
+    const rel = viewDate === today ? "Today" : ahead === -1 ? "Yesterday" : ahead === 1 ? "Tomorrow" : ahead > 1 ? `in ${ahead} days` : "";
     $("dayName").textContent = rel ? `${rel} · ${pretty}` : pretty;
     $("todayBtn").hidden = viewDate === today;
-    $("nextDay").disabled = viewDate >= today;
     renderCalendar(today, cyc);
     renderExtras($("extras"), viewDate, today, cyc);
-    renderBoard($("board"), viewDate);
+    // Future days: see what's coming (holidays, dates, cycle), but nothing to tick yet.
+    if (viewDate > today) $("board").replaceChildren(h("p", { class: "future-note" }, "还没到这一天 ✨ 到时候再来打卡吧"));
+    else renderBoard($("board"), viewDate);
   }
 }
 
@@ -753,7 +754,6 @@ function dayCell(k, today, cyc, outside) {
   const mark = isTogether ? "💕" : sp ? sp.emoji : null;
   return h("button", {
     class: cls,
-    disabled: future,
     onclick: () => { viewDate = k; render(); },
     "aria-label": d.toDateString() + (sp ? `, ${sp.name}` : ""),
   },
@@ -903,8 +903,8 @@ function renderCalendar(today, cyc) {
     h("button", { class: "icon-btn sm", "aria-label": "Previous month",
       onclick: () => { viewDate = dateKey(new Date(y, m - 1, 1)); render(); } }, "‹"),
     h("strong", {}, d.toLocaleDateString(undefined, { month: "long", year: "numeric" })),
-    h("button", { class: "icon-btn sm", "aria-label": "Next month", disabled: nextFirst > today,
-      onclick: () => { viewDate = minKey(nextFirst, today); render(); } }, "›"),
+    h("button", { class: "icon-btn sm", "aria-label": "Next month",
+      onclick: () => { viewDate = nextFirst; render(); } }, "›"),
   );
   const legend = h("div", { class: "legend" },
     h("span", {}, h("i", { class: "sw p0" }), `${state.people[0]} (left half)`),
@@ -942,6 +942,8 @@ function periodPanel(date, today, cyc) {
   const current = cyc.actual.has(date) ? periodAt(list, date) : null;
   const latest = cyc.periods.filter(p => p.start <= date).pop();
 
+  const future = date > today;
+  if (future && cyc.predicted.has(date)) lines.push("🩸 Predicted period (estimate)");
   if (current) lines.push(`Period day ${daysBetween(current.start, date) + 1}`);
   else if (latest) lines.push(`Cycle day ${daysBetween(latest.start, date) + 1}`);
   if (cyc.ovulation.has(date)) lines.push("🥚 Likely ovulation");
@@ -957,7 +959,8 @@ function periodPanel(date, today, cyc) {
   else if (cyc.periods.length < 2) lines.push("Predictions assume a 28-day cycle until there are two periods logged.");
 
   const btns = [];
-  if (current) {
+  if (future) { /* can't log the future */ }
+  else if (current) {
     if (current.end !== date)
       btns.push(h("button", { class: "pill", onclick: () => opPeriodEnd(p, date) }, "Period ended"));
     btns.push(h("button", { class: "pill ghost", onclick: () => {
@@ -974,7 +977,7 @@ function periodPanel(date, today, cyc) {
     h("div", { class: "period-title" }, `${who}'s cycle`,
       h("span", { class: "muted" }, ` · avg ${cyc.len}-day cycle, ${cyc.plen}-day period`)),
     lines.map(l => h("div", { class: "muted" }, l)),
-    h("div", { class: "pill-row" }, btns),
+    btns.length ? h("div", { class: "pill-row" }, btns) : null,
   );
 }
 
