@@ -45,6 +45,8 @@ window.PunchBackend = {
     }
   },
   signOut: () => signOut(auth),
+  // Fresh Google-verified ID token, so the email helper knows who is asking.
+  idToken: () => (auth.currentUser ? auth.currentUser.getIdToken() : Promise.resolve(null)),
   // onData(data | null, fromCache): null means the document doesn't exist yet.
   subscribe(onData, onError) {
     return onSnapshot(ref, { includeMetadataChanges: false },

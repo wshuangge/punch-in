@@ -3,3 +3,4 @@ firestore.rules
 .firebaserc
 .firebase/
 firebase-debug.log
+notify/Code.gs

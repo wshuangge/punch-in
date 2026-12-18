@@ -1,0 +1,70 @@
+/**
+ * 宝宝punch in card: email the other person when someone ticks something.
+ *
+ * A Google Apps Script web app that runs as you and sends with your Gmail.
+ * It only acts for the two people below, and only after Google confirms the
+ * caller's sign-in (the Firebase ID token the app sends along). It always
+ * emails the OTHER person: one's ticks go to two, two's ticks go to one.
+ *
+ * Setup: script.google.com → New project → paste this file → fill in PEOPLE →
+ * Deploy → New deployment → Web app (Execute as: Me, Who has access: Anyone)
+ * → put the web app URL in firebase-config.js as PUNCHIN_NOTIFY_URL.
+ */
+const FIREBASE_API_KEY = "AIzaSyCIGCx7hzfnuFBH256GBQ-rkPNezhx71DA"; // public web key
+const APP_URL = "https://wshuangge.github.io/punch-in/";
+const APP_NAME = "宝宝punch in card";
+const PEOPLE = {
+  "person.one@gmail.com": "Larry",
+  "person.two@gmail.com": "Arwen",
+};
+const MAX_PER_HOUR = 40; // per sender, just in case
+
+function doPost(e) {
+  const req = JSON.parse((e.postData && e.postData.contents) || "{}");
+
+  // Who is this, really? Ask Google to check the sign-in token.
+  const res = UrlFetchApp.fetch(
+    "https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=" + FIREBASE_API_KEY,
+    { method: "post", contentType: "application/json", muteHttpExceptions: true,
+      payload: JSON.stringify({ idToken: String(req.idToken || "") }) });
+  if (res.getResponseCode() !== 200) return reply("bad sign-in");
+  const user = (JSON.parse(res.getContentText()).users || [])[0] || {};
+  const from = String(user.email || "").toLowerCase();
+  if (!PEOPLE[from] || !user.emailVerified) return reply("not invited");
+  const to = Object.keys(PEOPLE).find(addr => addr !== from);
+
+  const cache = CacheService.getScriptCache(), key = "n:" + from;
+  const count = Number(cache.get(key) || 0);
+  if (count >= MAX_PER_HOUR) return reply("slow down");
+  cache.put(key, String(count + 1), 3600);
+
+  const clean = s => String(s).replace(/[<>&"]/g, "").slice(0, 120);
+  const name = PEOPLE[from];
+  const avatar = clean(req.avatar || "✨").slice(0, 8);
+  const lines = (req.lines || []).slice(0, 20).map(clean);
+  const emojis = (req.emojis || []).slice(0, 10).map(clean).join("");
+  if (!lines.length) return reply("nothing to say");
+
+  const subject = `${avatar} ${name} did ${emojis || "something"} ✨`;
+  const text = lines.join("\n") + "\n\nOpen " + APP_NAME + ": " + APP_URL;
+  const html =
+    `<div style="font-family:-apple-system,Helvetica,Arial,sans-serif;background:#fff3e9;padding:24px">` +
+    `<div style="max-width:420px;margin:auto;background:#fffdfa;border:3px solid #ff7ea5;border-radius:24px;padding:22px;color:#5b3a2e">` +
+    `<div style="font-size:44px;text-align:center">${avatar}</div>` +
+    `<h2 style="text-align:center;margin:6px 0 14px;color:#ff7ea5">${name} punched in!</h2>` +
+    lines.map(l => `<div style="font-size:17px;padding:8px 12px;margin:6px 0;background:#ffe8d6;border-radius:14px">${l}</div>`).join("") +
+    `<div style="text-align:center;margin-top:18px"><a href="${APP_URL}" style="background:#ff9f5a;color:#fff;` +
+    `text-decoration:none;font-weight:700;padding:10px 20px;border-radius:999px;display:inline-block">Open ${APP_NAME} 🐾</a></div>` +
+    `</div></div>`;
+  GmailApp.sendEmail(to, subject, text, { name: APP_NAME + " 🐾", htmlBody: html });
+  return reply("sent");
+}
+
+function doGet() { return reply(APP_NAME + " email helper is running."); }
+function reply(s) { return ContentService.createTextOutput(s); }
+
+// Run this once from the editor (▶ Run) to grant Gmail access and send yourself a test.
+function testEmail() {
+  GmailApp.sendEmail(Session.getActiveUser().getEmail(), "✨ " + APP_NAME + " test",
+    "If you got this, the email helper can send. 🐾", { name: APP_NAME + " 🐾" });
+}

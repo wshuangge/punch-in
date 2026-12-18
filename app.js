@@ -37,9 +37,11 @@ const DEFAULT_STATE = {
 const cfg = {
   get me() { const v = localStorage.getItem("punchin.me"); return v === null ? null : Number(v); },
   set me(v) { localStorage.setItem("punchin.me", String(v)); },
+  get notify() { return localStorage.getItem("punchin.notify") !== "0"; },
+  set notify(v) { localStorage.setItem("punchin.notify", v ? "1" : "0"); },
   get showPeriod() { return localStorage.getItem("punchin.showPeriod") !== "0"; },
   set showPeriod(v) { localStorage.setItem("punchin.showPeriod", v ? "1" : "0"); },
-  clear() { ["me", "showPeriod"].forEach(k => localStorage.removeItem("punchin." + k)); },
+  clear() { ["me", "showPeriod", "notify"].forEach(k => localStorage.removeItem("punchin." + k)); },
 };
 
 // ---------- helpers ----------
@@ -208,6 +210,63 @@ function explain(e) {
   if (code === "auth/popup-closed-by-user" || code === "auth/cancelled-popup-request") return "Sign-in was closed before it finished.";
   if (code === "auth/unauthorized-domain") return "This website isn't allowed to sign in yet (Firebase authorized domains).";
   return "Something went wrong" + (code ? ` (${code})` : "") + ".";
+}
+
+// ---------- email the other person when something is ticked ----------
+// Ticks are gathered for a little while and sent as one email, so five quick
+// taps make one message. The helper (Google Apps Script, see notify/) checks
+// the Google sign-in and only ever emails the other person.
+const NOTIFY_QUIET_MS = 20000, NOTIFY_MAX_WAIT_MS = 60000;
+let notifyKeys = new Set(), notifyTimer = null, notifyFirst = 0;
+
+function queueNotify(date, p, taskId) {
+  if (!window.PUNCHIN_NOTIFY_URL || !cfg.notify) return;
+  notifyKeys.add(`${date}|${p}|${taskId}`);
+  if (!notifyFirst) notifyFirst = Date.now();
+  clearTimeout(notifyTimer);
+  const wait = Math.min(NOTIFY_QUIET_MS, Math.max(0, notifyFirst + NOTIFY_MAX_WAIT_MS - Date.now()));
+  notifyTimer = setTimeout(sendNotify, wait);
+}
+
+// What to say, from the current state (so un-ticked items are left out).
+function notifyLines() {
+  const today = todayKey(), m = me(), lines = [], emojis = [];
+  for (const key of notifyKeys) {
+    const [date, ps, taskId] = key.split("|"), p = Number(ps);
+    const t = findTask(state, taskId), n = countFor(state, date, p, taskId);
+    if (!t || n <= 0) continue;
+    const who = p === m ? "" : ` (for ${state.people[p]})`;
+    const when = date === today ? "" : ` · ${fmtDay(date)}`;
+    lines.push(`${t.emoji} ${t.name}${t.repeat && n > 1 ? ` ×${n}` : ""}${who}${when}`);
+    emojis.push(t.emoji);
+  }
+  const ts = tasksFor(state, m);
+  const doneToday = ts.filter(t => countFor(state, today, m, t.id) >= t.target).length;
+  if (lines.length) lines.push(doneToday === ts.length && ts.length
+    ? `🎉 ${state.people[m]} finished everything today!`
+    : `${doneToday}/${ts.length} done today`);
+  return { lines, emojis };
+}
+
+async function sendNotify() {
+  clearTimeout(notifyTimer);
+  notifyTimer = null; notifyFirst = 0;
+  if (!notifyKeys.size || !state) return;
+  const { lines, emojis } = notifyLines();
+  notifyKeys = new Set();
+  if (!emojis.length) return;
+  try {
+    const idToken = await backend().idToken();
+    if (!idToken) return;
+    // text/plain + no-cors: a "simple" request Apps Script accepts from any site.
+    await fetch(window.PUNCHIN_NOTIFY_URL, {
+      method: "POST", mode: "no-cors", keepalive: true,
+      headers: { "Content-Type": "text/plain" },
+      body: JSON.stringify({ idToken, avatar: state.avatars[me()], emojis, lines }),
+    });
+  } catch (e) {
+    console.warn("notify failed", e);
+  }
 }
 
 // ---------- operations (must be safe to replay on any state) ----------
@@ -800,6 +859,7 @@ function taskRow(p, t, date) {
     const wasAll = dayProgress(state, date, p) >= 1;
     if (up) { justTapped = `${date}|${p}|${t.id}`; burst(e.clientX, e.clientY, [t.emoji].concat(sparkFor(p))); }
     opCheck(date, p, t.id, up ? 1 : -1);
+    if (up) queueNotify(date, p, t.id);
     if (up && !wasAll && dayProgress(state, date, p) >= 1) celebrate(p);
   };
   const just = justTapped === `${date}|${p}|${t.id}`;
@@ -885,6 +945,9 @@ function renderSettings() {
     h("option", { value: "", selected: state.periodPerson === null }, "Off"),
     ...[0, 1].map(p => h("option", { value: String(p), selected: state.periodPerson === p }, state.people[p])));
   $("showPeriod").checked = cfg.showPeriod;
+  $("notifyToggle").checked = cfg.notify;
+  $("notifyWho").textContent = state.people[1 - me()];
+  $("notifyRow").hidden = !window.PUNCHIN_NOTIFY_URL;
   $("showPeriodRow").hidden = state.periodPerson === null;
 
   const sl = $("specialList");
@@ -962,6 +1025,7 @@ function wireSettings() {
     renderSettings();
   };
   $("showPeriod").onchange = e => { cfg.showPeriod = e.target.checked; render(); };
+  $("notifyToggle").onchange = e => { cfg.notify = e.target.checked; };
   $("addSpecial").onclick = () => {
     const name = $("spName").value.trim(), date = $("spDate").value;
     if (!name) { $("spName").focus(); return; }
@@ -1140,7 +1204,7 @@ $("signInBtn").onclick = doSignIn;
 $("signInDialog").addEventListener("cancel", e => e.preventDefault());
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden) render(); // also rolls over to a new day
-  else flush();
+  else { flush(); sendNotify(); }
 });
 window.addEventListener("beforeunload", e => {
   if (pending.length || flushing) { flush(); e.preventDefault(); }
