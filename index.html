@@ -13,8 +13,13 @@
 <body>
   <header class="top">
     <h1>Punch In</h1>
-    <button id="settingsBtn" class="icon-btn" aria-label="Settings">⚙︎</button>
+    <div class="top-btns">
+      <button id="viewToggle" class="pill" aria-label="Switch calendar view">Month</button>
+      <button id="settingsBtn" class="icon-btn" aria-label="Settings">⚙︎</button>
+    </div>
   </header>
+
+  <section id="specials" class="specials" aria-label="Special dates" hidden></section>
 
   <nav class="day-nav">
     <button id="prevDay" class="icon-btn" aria-label="Previous day">‹</button>
@@ -25,7 +30,9 @@
     <button id="nextDay" class="icon-btn" aria-label="Next day">›</button>
   </nav>
 
-  <section id="week" class="week" aria-label="This week"></section>
+  <section id="week" class="cal" aria-label="Calendar"></section>
+
+  <section id="extras" class="extras" hidden></section>
 
   <main id="board" class="board"></main>
 
@@ -84,6 +91,27 @@
         <label>For <select id="newOwner"></select></label>
         <button type="button" id="addTask" class="primary">Add</button>
       </div>
+
+      <h3>Special dates</h3>
+      <ul id="specialList" class="task-list"></ul>
+      <div class="add-row">
+        <input id="spEmoji" class="emoji-input" maxlength="8" placeholder="💕" aria-label="Emoji">
+        <input id="spName" maxlength="40" placeholder="e.g. Together, Her birthday" aria-label="Name">
+      </div>
+      <div class="add-row">
+        <input id="spDate" type="date" aria-label="Date">
+        <label class="check-label"><input id="spYearly" type="checkbox" checked> yearly</label>
+        <button type="button" id="addSpecial" class="primary">Add</button>
+      </div>
+
+      <h3>Period tracking</h3>
+      <div class="add-row">
+        <label>Track cycle for <select id="periodPerson"></select></label>
+      </div>
+      <div class="add-row" id="showPeriodRow">
+        <label class="check-label"><input id="showPeriod" type="checkbox"> Show on this phone</label>
+      </div>
+      <p class="hint">Shows period days, predictions and the fertile window on the calendar. Predictions are estimates from past cycles, not medical advice.</p>
 
       <h3>Connection</h3>
       <p class="hint">Data: <code id="repoName"></code> <button type="button" id="disconnect" class="link-btn">disconnect</button></p>
