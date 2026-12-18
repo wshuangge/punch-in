@@ -16,12 +16,12 @@ const DEFAULT_STATE = {
   emails: [null, null],
   together: null, // "YYYY-MM-DD" you got together: drives the big heart
   tasks: [
-    { id: "gym", name: "Gym", emoji: "🏋️", target: 1, owner: "both" },
-    { id: "veg", name: "Eat vegetables", emoji: "🥬", target: 1, owner: "both" },
-    { id: "fruit", name: "Eat fruit", emoji: "🍌", target: 1, owner: "both" },
-    { id: "water", name: "Drink water", emoji: "💧", target: 1, owner: "both" },
+    { id: "gym", name: "健身", emoji: "💪", target: 1, owner: "both" },
+    { id: "veg", name: "蔬菜", emoji: "🥬", target: 1, owner: "both" },
+    { id: "fruit", name: "水果", emoji: "🍌", target: 1, owner: "both" },
+    { id: "water", name: "喝水", emoji: "💧", target: 1, owner: "both" },
     // repeat: keeps counting (×1, ×2, …) and is done after the first
-    { id: "bathroom", name: "Bathroom", emoji: "💩", target: 1, owner: "both", repeat: true },
+    { id: "bathroom", name: "拉便便", emoji: "💩", target: 1, owner: "both", repeat: true },
   ],
   // checks[date][personIndex][taskId] = count
   checks: {},
