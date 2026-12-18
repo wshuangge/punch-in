@@ -49,18 +49,18 @@ function doPost(e) {
   const done = num(req.done), total = num(req.total), streak = num(req.streak), duo = num(req.duo);
   if (!just.length) return reply("nothing to say");
 
-  const item = j => `${j.emoji} ${j.name}${j.n > 1 ? " ×" + j.n : ""}${j.for ? " (for " + j.for + ")" : ""}${j.date ? " · " + j.date : ""}`;
+  const item = j => `${j.emoji} ${j.name}${j.n > 1 ? " ×" + j.n : ""}${j.for ? "（帮" + j.for + "）" : ""}${j.date ? " · " + j.date : ""}`;
   const allDone = total > 0 && done === total;
-  const subject = `${avatar} ${name} just did ${just.map(item).join(" + ")}${allDone ? " · all done 🎉" : ""}`.slice(0, 150);
+  const subject = `${avatar} ${name} 刚刚完成了 ${just.map(item).join(" + ")}${allDone ? " · 今天全部完成 🎉" : ""}`.slice(0, 150);
 
   // Plain-text version
   const text = [
-    `${name} just did: ${just.map(item).join(", ")}`, "",
-    `Today so far (${done}/${total}):`,
+    `${name} 刚刚完成了：${just.map(item).join("、")}`, "",
+    `今天的进度（${done}/${total}）：`,
     ...today.map(t => `${t.done ? "✓" : "○"} ${t.emoji} ${t.name}${t.n > 1 ? " ×" + t.n : ""}${t.streak > 1 ? "  🔥" + t.streak : ""}`), "",
-    `${name}'s streak: ${streak} day${streak === 1 ? "" : "s"} of everything`,
-    partner ? `Duo streak with ${partner}: ${duo} day${duo === 1 ? "" : "s"}` : "",
-    "", "Open " + APP_NAME + ": " + APP_URL,
+    `${name} 连续全部完成：${streak} 天`,
+    partner ? `和 ${partner} 一起连续打卡：${duo} 天` : "",
+    "", "打开 " + APP_NAME + "：" + APP_URL,
   ].join("\n");
 
   // Cute HTML version (inline styles: email apps ignore <style>)
@@ -84,13 +84,13 @@ function doPost(e) {
     // header: what you just did
     `<div style="background:linear-gradient(135deg,#ffe8d6,#ffe2eb);border:3px solid ${P1};border-radius:26px;padding:18px;text-align:center">` +
       `<div style="font-size:52px;line-height:1">${avatar}</div>` +
-      `<div style="font-size:20px;font-weight:800;margin:6px 0 8px;color:${P1}">${name} just did</div>` +
+      `<div style="font-size:20px;font-weight:800;margin:6px 0 8px;color:${P1}">${name} 刚刚完成了</div>` +
       just.map(chip).join("") +
-      (allDone ? `<div style="margin-top:10px;font-size:17px;font-weight:700">🎉 Finished everything today!</div>` : "") +
+      (allDone ? `<div style="margin-top:10px;font-size:17px;font-weight:700">🎉 今天全部完成啦！</div>` : "") +
     `</div>` +
     // today so far
     `<div style="background:#fffdfa;border:2.5px solid ${P0};border-radius:24px;padding:16px 16px 10px;margin-top:14px">` +
-      `<table width="100%" style="border-collapse:collapse"><tr><td style="font-size:17px;font-weight:800;color:${INK}">Today so far</td>` +
+      `<table width="100%" style="border-collapse:collapse"><tr><td style="font-size:17px;font-weight:800;color:${INK}">今天的进度</td>` +
       `<td style="text-align:right;font-weight:800;color:${P0}">${done}/${total}</td></tr></table>` +
       `<div style="height:10px;background:#f7e0d2;border-radius:99px;margin:8px 0 6px;overflow:hidden">` +
       `<div style="height:10px;width:${pct}%;background:linear-gradient(90deg,${P0},${P1});border-radius:99px"></div></div>` +
@@ -98,21 +98,21 @@ function doPost(e) {
     `</div>` +
     // streaks
     `<table width="100%" style="border-collapse:collapse;margin-top:10px"><tr>` +
-      statBox(`🔥 ${streak}`, `${name}'s all-done streak`, P0) +
-      (partner ? statBox(`💕 ${duo}`, `duo streak with ${partner}`, P1) : "") +
+      statBox(`🔥 ${streak} 天`, `${name} 连续全部完成`, P0) +
+      (partner ? statBox(`💕 ${duo} 天`, `和 ${partner} 一起连续打卡`, P1) : "") +
     `</tr></table>` +
     `<div style="text-align:center;margin:18px 0 6px"><a href="${APP_URL}" style="background:${P0};color:#fff;text-decoration:none;` +
-      `font-weight:700;padding:12px 24px;border-radius:999px;display:inline-block">Open ${APP_NAME} 🐾</a></div>` +
+      `font-weight:700;padding:12px 24px;border-radius:999px;display:inline-block">打开 ${APP_NAME} 🐾</a></div>` +
     `</div></div>`;
   GmailApp.sendEmail(to, subject, text, { name: APP_NAME + " 🐾", htmlBody: html });
   return reply("sent");
 }
 
-function doGet() { return reply(APP_NAME + " email helper is running."); }
+function doGet() { return reply(APP_NAME + " 邮件助手运行中。"); }
 function reply(s) { return ContentService.createTextOutput(s); }
 
 // Run this once from the editor (▶ Run) to grant Gmail access and send yourself a test.
 function testEmail() {
-  GmailApp.sendEmail(Session.getActiveUser().getEmail(), "✨ " + APP_NAME + " test",
-    "If you got this, the email helper can send. 🐾", { name: APP_NAME + " 🐾" });
+  GmailApp.sendEmail(Session.getActiveUser().getEmail(), "✨ " + APP_NAME + " 测试邮件",
+    "收到这封邮件，说明邮件助手可以正常发送啦 🐾", { name: APP_NAME + " 🐾" });
 }
