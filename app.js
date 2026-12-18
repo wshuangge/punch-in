@@ -16,7 +16,7 @@ const DEFAULT_STATE = {
   emails: [null, null],
   together: null, // "YYYY-MM-DD" you got together: drives the big heart
   tasks: [
-    { id: "gym", name: "健身", emoji: "💪", target: 1, owner: "both" },
+    { id: "gym", name: "健身", emoji: "💪", target: 1, owner: "both", periodSkip: true }, // 🩸 day counts as done
     { id: "veg", name: "蔬菜", emoji: "🥬", target: 1, owner: "both" },
     { id: "fruit", name: "水果", emoji: "🍌", target: 1, owner: "both" },
     { id: "water", name: "喝水", emoji: "💧", target: 1, owner: "both" },
@@ -243,7 +243,9 @@ function notifyPayload() {
   const ts = tasksFor(state, m);
   const todayList = ts.map(t => {
     const n = countFor(state, today, m, t.id);
-    return { emoji: t.emoji, name: t.name, done: n >= t.target, n: t.repeat ? n : 0, streak: streak(state, m, t, today) };
+    const rest = n < t.target && excused(state, today, m, t);
+    return { emoji: rest ? "🩸" : t.emoji, name: rest ? `${t.name}（生理期休息）` : t.name,
+      done: doneOn(state, today, m, t), n: t.repeat ? n : 0, streak: streak(state, m, t, today) };
   });
   // Days in a row this person finished everything (counting today only once it's finished).
   const allDone = d => dayProgress(state, d, m) >= 1;
@@ -317,6 +319,31 @@ function opPeriodStart(date) {
 }
 function opPeriodEnd(date) {
   doOp(s => { const p = periodToEnd(s, date); if (p) p.end = date; }, `🩸 Period ended (${date})`);
+}
+// Mark or unmark one day as a period day; neighbouring days join into one period.
+function opPeriodDay(date, on) {
+  doOp(s => {
+    const prev = addDays(date, -1), next = addDays(date, 1), today = todayKey();
+    const endOf = p => p.end || minKey(today, periodEnd(p));
+    const inP = s.periods.find(p => p.start <= date && date <= endOf(p));
+    if (on) {
+      if (inP) return;
+      const before = s.periods.find(p => p.end && p.end === prev);
+      const after = s.periods.find(p => p.start === next);
+      if (before && after) { before.end = after.end || null; s.periods = s.periods.filter(p => p !== after); }
+      else if (before) before.end = date;
+      else if (after) after.start = date;
+      else s.periods.push({ start: date, end: date });
+      sortPeriods(s);
+    } else {
+      if (!inP) return;
+      const end = endOf(inP);
+      if (inP.start === date && end === date) s.periods = s.periods.filter(p => p !== inP);
+      else if (inP.start === date) inP.start = next;
+      else if (end === date) inP.end = prev;
+      else { s.periods.push({ start: next, end }); inP.end = prev; sortPeriods(s); }
+    }
+  }, `🩸 ${on ? "period day" : "not a period day"} (${date})`);
 }
 function opPeriodRemove(start) {
   doOp(s => { s.periods = s.periods.filter(p => p.start !== start); }, `🩸 Remove period (${start})`);
@@ -521,11 +548,30 @@ const MOODS = ["😊", "🥰", "😎", "🥳", "😌", "😐", "😴", "🤒", "
 function countFor(s, date, person, taskId) {
   return ((s.checks[date] || {})[person] || {})[taskId] || 0;
 }
+// Days the tracked person is on her period (from the logged periods).
+let pdCache = { ref: null, today: null, set: new Set() };
+function periodDays(s) {
+  const today = todayKey();
+  if (pdCache.ref !== s.periods || pdCache.today !== today) {
+    const set = new Set();
+    for (const p of s.periods) {
+      const end = p.end || minKey(today, periodEnd(p));
+      for (let d = p.start; d <= end; d = addDays(d, 1)) set.add(d);
+    }
+    pdCache = { ref: s.periods, today, set };
+  }
+  return pdCache.set;
+}
+// A "periodSkip" todo (健身) is excused on her period days: it counts as done
+// and doesn't break any streak.
+const excused = (s, date, p, t) => !!t.periodSkip && s.periodPerson === p && periodDays(s).has(date);
+const doneOn = (s, date, p, t) => countFor(s, date, p, t.id) >= t.target || excused(s, date, p, t);
+
 function tasksFor(s, person) {
   return s.tasks.filter(t => t.owner === "both" || t.owner === person);
 }
 function streak(s, person, task, endDate) {
-  const done = d => countFor(s, d, person, task.id) >= task.target;
+  const done = d => doneOn(s, d, person, task);
   let d = done(endDate) ? endDate : addDays(endDate, -1);
   let n = 0;
   while (n < 3650 && done(d)) { n++; d = addDays(d, -1); }
@@ -534,7 +580,7 @@ function streak(s, person, task, endDate) {
 function dayProgress(s, date, person) {
   const ts = tasksFor(s, person);
   if (!ts.length) return 0;
-  return ts.reduce((a, t) => a + Math.min(1, countFor(s, date, person, t.id) / t.target), 0) / ts.length;
+  return ts.reduce((a, t) => a + (doneOn(s, date, person, t) ? 1 : Math.min(1, countFor(s, date, person, t.id) / t.target)), 0) / ts.length;
 }
 // Days in a row (ending today, or yesterday if today isn't finished yet) where both finished everything.
 function duoStreak(s, today) {
@@ -730,10 +776,10 @@ function halfStops(p, k, from) {
   const ts = tasksFor(state, p);
   if (!ts.length) return { stops: [`var(--pie-off) ${from}deg ${from + 180}deg`], done: [] , all: false };
   const seg = 180 / ts.length, gap = 5;
-  const done = ts.filter(t => countFor(state, k, p, t.id) >= t.target);
+  const done = ts.filter(t => doneOn(state, k, p, t));
   const stops = ts.map((t, i) => {
     const a = from + i * seg, b = from + (i + 1) * seg;
-    const c = done.includes(t) ? taskColor(t) : "var(--pie-off)";
+    const c = !done.includes(t) ? "var(--pie-off)" : excused(state, k, p, t) && countFor(state, k, p, t.id) < t.target ? "var(--rose)" : taskColor(t);
     return `${c} ${a}deg ${b - gap}deg, var(--card) ${b - gap}deg ${b}deg`;
   });
   return { stops, done, all: done.length === ts.length };
@@ -841,7 +887,7 @@ function renderBoard(board, date) {
   const m = me();
   for (const p of [m, 1 - m]) {
     const ts = tasksFor(state, p);
-    const doneCount = ts.filter(t => countFor(state, date, p, t.id) >= t.target).length;
+    const doneCount = ts.filter(t => doneOn(state, date, p, t)).length;
     const allDone = ts.length && doneCount === ts.length;
     const card = h("section", { class: "card p" + p + (allDone ? " all-done" : "") },
       h("header", {},
@@ -858,12 +904,15 @@ function renderBoard(board, date) {
 
 function taskRow(p, t, date) {
   const n = countFor(state, date, p, t.id);
-  const done = n >= t.target;
+  const ticked = n >= t.target;
+  const canRest = !!t.periodSkip && state.periodPerson === p;      // show the 🩸 toggle
+  const resting = canRest && periodDays(state).has(date);
+  const done = ticked || resting;
   const s = streak(state, p, t, date);
   const multi = t.target > 1 || !!t.repeat;
   const tap = e => {
-    if (multi && done && !t.repeat) return setStatus("All done for today. Use − to undo.");
-    const up = t.repeat || !done;
+    if (multi && ticked && !t.repeat) return setStatus("All done for today. Use − to undo.");
+    const up = t.repeat || !ticked;
     const wasAll = dayProgress(state, date, p) >= 1;
     if (up) { justTapped = `${date}|${p}|${t.id}`; burst(e.clientX, e.clientY, [t.emoji].concat(sparkFor(p))); }
     opCheck(date, p, t.id, up ? 1 : -1);
@@ -871,20 +920,27 @@ function taskRow(p, t, date) {
     if (up && !wasAll && dayProgress(state, date, p) >= 1) celebrate(p);
   };
   const just = justTapped === `${date}|${p}|${t.id}`;
-  return h("li", { class: "task" + (done ? " done" : "") + (just ? " just" : "") },
+  return h("li", { class: "task" + (done ? " done" : "") + (resting && !ticked ? " resting" : "") + (just ? " just" : "") },
     h("button", { class: "task-main", onclick: tap, "aria-pressed": String(done) },
       h("span", { class: "emoji" }, t.emoji),
       h("span", { class: "tname" }, t.name,
+        resting && !ticked ? h("span", { class: "rest-tag" }, "生理期休息") : null,
         s >= 2 ? h("span", { class: "streak", title: `${s}-day streak` }, `🔥${s}`) : null),
       t.repeat
         ? (n ? h("span", { class: "count tally" }, `×${n}`) : h("span", { class: "check plus" }, "+"))
         : multi
         ? h("span", { class: "count" }, `${n}/${t.target}`)
-        : h("span", { class: "check" }, done ? "✓" : ""),
+        : h("span", { class: "check" }, ticked ? "✓" : resting ? "🩸" : ""),
       multi && !t.repeat ? h("span", { class: "bar", style: `--pct:${n / t.target}` }) : null,
     ),
     multi && n > 0
       ? h("button", { class: "minus", "aria-label": `Undo one ${t.name}`, onclick: () => opCheck(date, p, t.id, -1) }, "−")
+      : null,
+    canRest
+      ? h("button", { class: "minus period-btn" + (resting ? " on" : ""), "aria-pressed": String(resting),
+          "aria-label": resting ? "取消生理期标记" : "标记生理期（今天休息）",
+          title: resting ? "取消生理期标记" : "生理期：今天不健身，不影响连续打卡",
+          onclick: () => opPeriodDay(date, !resting) }, "🩸")
       : null,
   );
 }

@@ -450,3 +450,10 @@ dialog.signin { text-align: center; width: min(380px, calc(100vw - 32px)); paddi
 .duo-pie.full0.full1 { box-shadow: 0 0 7px 1px var(--p1); }
 .duo-pie-in { position: relative; }
 .duo-pie-in::after { content: ""; position: absolute; left: 50%; top: -1px; bottom: -1px; width: 2px; margin-left: -1px; background: var(--card); }
+
+/* 🩸 period day: workout excused */
+.period-btn { font-size: 1.05rem; filter: grayscale(1); opacity: .55; }
+.period-btn.on { filter: none; opacity: 1; background: var(--rose-soft); border-color: var(--rose); }
+.task.resting .task-main { background: var(--rose-soft); }
+.task.resting .check { background: var(--card); border-color: var(--rose); font-size: .85rem; }
+.rest-tag { margin-left: 8px; font-size: .72rem; font-weight: 700; color: var(--rose); background: #fff; border-radius: 999px; padding: 1px 7px; }
