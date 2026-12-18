@@ -1210,6 +1210,24 @@ window.addEventListener("beforeunload", e => {
   if (pending.length || flushing) { flush(); e.preventDefault(); }
 });
 
+// ---------- stay up to date ----------
+// Phones keep old copies of the page around (GitHub allows 10 minutes, home-screen
+// apps sometimes longer). When the app comes back to the front, ask for the
+// current page and reload if a newer version has been published.
+const MY_VERSION = ((document.documentElement || {}).dataset || {}).version || "";
+let lastUpdateCheck = 0;
+async function checkForUpdate() {
+  if (!MY_VERSION || Date.now() - lastUpdateCheck < 60000) return;
+  lastUpdateCheck = Date.now();
+  try {
+    const html = await (await fetch(`./?check=${Date.now()}`, { cache: "no-store" })).text();
+    const live = (html.match(/data-version="([^"]+)"/) || [])[1];
+    if (live && live !== MY_VERSION && !pending.length && !flushing) location.reload();
+  } catch (_) { /* offline: try again later */ }
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden) checkForUpdate(); });
+setTimeout(checkForUpdate, 3000);
+
 function boot() { backend().onUser(onUser); }
 if (window.PunchBackend) boot();
 else {
