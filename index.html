@@ -63,22 +63,14 @@
     <button data-tab="settings"><span class="tab-ico">⚙️</span>Settings</button>
   </nav>
 
-  <!-- First run: connect to the GitHub data repo -->
-  <dialog id="setupDialog">
-    <form id="setupForm" class="settings">
-      <h2>Connect to GitHub</h2>
-      <p class="hint">Punch In keeps your data in <code>data.json</code> inside a private GitHub repo. This is saved only on this device.</p>
-      <label class="stack">Data repo (owner/name)
-        <input id="setupRepo" placeholder="wshuangge/punch-in-data" required pattern="[\w.\-]+/[\w.\-]+">
-      </label>
-      <label class="stack">Access token
-        <input id="setupToken" type="password" placeholder="github_pat_…" required autocomplete="off">
-      </label>
-      <p class="hint">Fine-grained token with <em>Contents: Read and write</em> on that repo only. See the README.</p>
-      <p id="setupError" class="error" hidden></p>
-      <div class="dialog-actions">
-        <button class="primary" type="submit">Connect</button>
-      </div>
+  <!-- Sign in -->
+  <dialog id="signInDialog" class="signin">
+    <form method="dialog" onsubmit="return false">
+      <div id="signInMascots" class="signin-mascots"></div>
+      <h2>Punch In</h2>
+      <p class="hint">Little daily missions for two 💕</p>
+      <button type="button" id="signInBtn" class="google-btn">Sign in with Google</button>
+      <p id="signInError" class="error" hidden></p>
     </form>
   </dialog>
 
@@ -156,8 +148,8 @@
       </div>
       <p class="hint">Shows period days, predictions and the fertile window on the calendar. Predictions are estimates from past cycles, not medical advice.</p>
 
-      <h3>Connection</h3>
-      <p class="hint">Data: <code id="repoName"></code> <button type="button" id="disconnect" class="link-btn">disconnect</button></p>
+      <h3>Account</h3>
+      <p class="hint">Signed in as <strong id="accountEmail"></strong> <button type="button" id="signOut" class="link-btn">sign out</button></p>
 
       <div class="dialog-actions">
         <button value="close" class="primary">Done</button>
@@ -165,6 +157,8 @@
     </form>
   </dialog>
 
+  <script src="firebase-config.js"></script>
   <script src="app.js"></script>
+  <script type="module" src="backend.js"></script>
 </body>
 </html>

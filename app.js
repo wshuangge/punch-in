@@ -1,12 +1,11 @@
 "use strict";
 
 // Punch In: a shared daily-todo tracker for two people.
-// Static site; data lives in data.json in a (private) GitHub repo, read and
-// written through the GitHub Contents API. Every punch-in is a commit.
+// Static site on GitHub Pages. You sign in with Google; the data is one
+// Firestore document that only allowlisted Gmail addresses can touch
+// (see backend.js and firestore.rules.example).
 
-const DATA_PATH = "data.json";
-const POLL_MS = 15000;
-const FLUSH_DELAY_MS = 600;
+const FLUSH_DELAY_MS = 400;
 
 const DEFAULT_STATE = {
   version: 1,
@@ -31,15 +30,11 @@ const DEFAULT_STATE = {
 
 // ---------- config (this device only) ----------
 const cfg = {
-  get repo() { return localStorage.getItem("punchin.repo") || ""; },
-  set repo(v) { localStorage.setItem("punchin.repo", v); },
-  get token() { return localStorage.getItem("punchin.token") || ""; },
-  set token(v) { localStorage.setItem("punchin.token", v); },
   get me() { const v = localStorage.getItem("punchin.me"); return v === null ? null : Number(v); },
   set me(v) { localStorage.setItem("punchin.me", String(v)); },
   get showPeriod() { return localStorage.getItem("punchin.showPeriod") !== "0"; },
   set showPeriod(v) { localStorage.setItem("punchin.showPeriod", v ? "1" : "0"); },
-  clear() { ["repo", "token", "me", "showPeriod"].forEach(k => localStorage.removeItem("punchin." + k)); },
+  clear() { ["me", "showPeriod"].forEach(k => localStorage.removeItem("punchin." + k)); },
 };
 
 // ---------- helpers ----------
@@ -82,12 +77,6 @@ function mdKey(y, m, d) {
   return dateKey(new Date(y, m - 1, Math.min(d, last)));
 }
 
-function b64encode(str) {
-  const bytes = new TextEncoder().encode(str);
-  let bin = "";
-  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return btoa(bin);
-}
 function b64decode(b64) {
   const bin = atob(b64.replace(/\s/g, ""));
   const bytes = new Uint8Array(bin.length);
@@ -104,45 +93,29 @@ function setStatus(msg, isError) {
   if (msg && !isError) statusTimer = setTimeout(() => (el.textContent = ""), 2500);
 }
 
-// ---------- GitHub API ----------
-class GhError extends Error {
-  constructor(status, msg) { super(msg); this.status = status; }
-}
+// ---------- backend ----------
+const backend = () => window.PunchBackend;
+let user = null;           // { email, name } once signed in
 
-async function gh(path, opts = {}) {
-  const res = await fetch("https://api.github.com" + path, {
-    ...opts,
-    cache: "no-store",
-    headers: {
-      Accept: "application/vnd.github+json",
-      Authorization: "Bearer " + cfg.token,
-      "X-GitHub-Api-Version": "2022-11-28",
-      ...(opts.body ? { "Content-Type": "application/json" } : {}),
-    },
-  });
-  if (!res.ok) {
-    let msg = res.statusText;
-    try { msg = (await res.json()).message || msg; } catch (_) {}
-    throw new GhError(res.status, msg);
-  }
-  return res.json();
-}
-
-async function fetchRemote() {
+// One-time move from the old setup (data.json in a GitHub repo + token on this device).
+const legacyCreds = () => {
+  const repo = localStorage.getItem("punchin.repo"), token = localStorage.getItem("punchin.token");
+  return repo && token ? { repo, token } : null;
+};
+const forgetLegacy = () => ["repo", "token"].forEach(k => localStorage.removeItem("punchin." + k));
+async function fetchLegacy() {
+  const c = legacyCreds();
+  if (!c) return null;
   try {
-    const file = await gh(`/repos/${cfg.repo}/contents/${DATA_PATH}?t=${Date.now()}`);
-    return { data: normalize(JSON.parse(b64decode(file.content))), sha: file.sha };
-  } catch (e) {
-    if (e.status === 404) return { data: clone(DEFAULT_STATE), sha: null }; // first run
-    throw e;
+    const res = await fetch(`https://api.github.com/repos/${c.repo}/contents/data.json`, {
+      cache: "no-store",
+      headers: { Accept: "application/vnd.github+json", Authorization: "Bearer " + c.token },
+    });
+    if (!res.ok) return null;
+    return normalize(JSON.parse(b64decode((await res.json()).content)));
+  } catch (_) {
+    return null;
   }
-}
-
-async function putRemote(data, sha, message) {
-  const body = { message, content: b64encode(JSON.stringify(data, null, 1) + "\n") };
-  if (sha) body.sha = sha;
-  const res = await gh(`/repos/${cfg.repo}/contents/${DATA_PATH}`, { method: "PUT", body: JSON.stringify(body) });
-  return res.content.sha;
 }
 
 function normalize(d) {
@@ -160,9 +133,9 @@ function normalize(d) {
 }
 
 // ---------- state + sync ----------
-// remote:  last state known to be on GitHub (with its sha)
-// pending: ops not yet committed; `state` = remote with pending applied
-let remote = null, remoteSha = null, state = null;
+// remote:  last state known to be saved (from Firestore)
+// pending: ops not yet saved; `state` = remote with pending applied
+let remote = null, state = null;
 let pending = [];
 let flushing = false, flushTimer = null;
 
@@ -180,33 +153,22 @@ function doOp(fn, label) {
 }
 
 async function flush() {
-  if (flushing || !pending.length) return;
+  if (flushing || !pending.length || !remote) return;
   flushing = true;
   const ops = pending.splice(0);
-  const message = [...new Set(ops.map(o => o.label))].join("; ").slice(0, 200) || "Update";
   let retryIn = FLUSH_DELAY_MS;
   try {
-    for (let attempt = 0; ; attempt++) {
-      const next = clone(remote);
+    // Runs on the latest saved data; if the other phone saved first, it simply re-runs.
+    remote = normalize(await backend().transact(cur => {
+      const next = cur ? normalize(clone(cur)) : clone(DEFAULT_STATE);
       ops.forEach(op => op.fn(next));
-      try {
-        remoteSha = await putRemote(next, remoteSha, message);
-        remote = next;
-        break;
-      } catch (e) {
-        // 409/422: someone else committed first; replay on top of theirs.
-        if ((e.status === 409 || e.status === 422) && attempt < 5) {
-          ({ data: remote, sha: remoteSha } = await fetchRemote());
-          continue;
-        }
-        throw e;
-      }
-    }
-    setStatus("Saved ✓");
+      return clone(next);
+    }));
+    setStatus("");
   } catch (e) {
     pending = ops.concat(pending); // keep them; try again later
     setStatus(explain(e) + " Will retry.", true);
-    retryIn = 10000;
+    retryIn = 8000;
   } finally {
     flushing = false;
     rebuild();
@@ -216,21 +178,6 @@ async function flush() {
       clearTimeout(flushTimer);
       flushTimer = setTimeout(flush, retryIn);
     }
-  }
-}
-
-async function poll() {
-  if (!cfg.token || flushing || pending.length || document.hidden) return;
-  try {
-    const r = await fetchRemote();
-    if (r.sha !== remoteSha && !flushing && !pending.length) {
-      announce(remote, r.data);
-      remote = r.data; remoteSha = r.sha;
-      rebuild();
-      render();
-    }
-  } catch (e) {
-    setStatus(explain(e), true);
   }
 }
 
@@ -249,13 +196,12 @@ function announce(before, after) {
 }
 
 function explain(e) {
-  if (e instanceof GhError) {
-    if (e.status === 401) return "GitHub rejected the token (expired?).";
-    if (e.status === 403) return "Token can't write to that repo: it needs Contents read & write.";
-    if (e.status === 404) return "Repo not found, or the token can't see it.";
-    return `GitHub error ${e.status}: ${e.message}.`;
-  }
-  return navigator.onLine === false ? "You're offline." : "Couldn't reach GitHub.";
+  const code = (e && e.code) || "";
+  if (code.includes("permission-denied")) return "This Google account isn't on the list.";
+  if (code.includes("unavailable") || navigator.onLine === false) return "You're offline.";
+  if (code === "auth/popup-closed-by-user" || code === "auth/cancelled-popup-request") return "Sign-in was closed before it finished.";
+  if (code === "auth/unauthorized-domain") return "This website isn't allowed to sign in yet (Firebase authorized domains).";
+  return "Something went wrong" + (code ? ` (${code})` : "") + ".";
 }
 
 // ---------- operations (must be safe to replay on any state) ----------
@@ -838,7 +784,7 @@ function renderSettings() {
   $("avatar1").value = state.avatars[1];
   $("together").value = state.together || "";
   $("meName").textContent = state.people[cfg.me ?? 0];
-  $("repoName").textContent = cfg.repo;
+  $("accountEmail").textContent = user ? user.email : "";
   $("newOwner").replaceChildren(...ownerOptions("both"));
 
   const list = $("taskList");
@@ -962,10 +908,10 @@ function wireSettings() {
     $("spName").value = ""; $("spEmoji").value = ""; $("spDate").value = "";
     renderSettings();
   };
-  $("disconnect").onclick = () => {
-    if (!confirm("Forget the repo and token on this device?")) return;
-    cfg.clear();
-    location.reload();
+  $("signOut").onclick = async () => {
+    if (!confirm("Sign out on this device?")) return;
+    $("settingsDialog").close();
+    await backend().signOut();
   };
 }
 
@@ -985,38 +931,92 @@ function askWho() {
   $("whoDialog").showModal();
 }
 
-function askSetup() {
-  const hashRepo = new URLSearchParams(location.hash.slice(1)).get("repo");
-  $("setupRepo").value = cfg.repo || hashRepo || "";
-  $("setupDialog").showModal();
-  $("setupDialog").addEventListener("cancel", e => e.preventDefault());
-  $("setupForm").onsubmit = async e => {
-    e.preventDefault();
-    const err = $("setupError");
-    err.hidden = true;
-    cfg.repo = $("setupRepo").value.trim();
-    cfg.token = $("setupToken").value.trim();
-    try {
-      await gh(`/repos/${cfg.repo}`);
-      await start();
-      $("setupDialog").close();
-    } catch (ex) {
-      err.textContent = explain(ex);
-      err.hidden = false;
+// ---------- sign-in ----------
+function showSignIn(message, invited = true) {
+  const box = $("signInMascots");
+  if (box && !box.children.length) {
+    for (const kind of ["dog", "pig"]) {
+      const m = h("span", { class: "signin-mascot mascot " + kind });
+      m.innerHTML = mascotSvg(kind, "happy");
+      box.append(m);
     }
-  };
+  }
+  $("signInError").textContent = message || "";
+  $("signInError").hidden = !message;
+  $("signInBtn").textContent = invited ? "Sign in with Google" : "Use a different Google account";
+  if (!$("signInDialog").open) $("signInDialog").showModal();
 }
 
-async function start() {
-  setStatus("Loading…");
-  ({ data: remote, sha: remoteSha } = await fetchRemote());
-  if (!remoteSha) {
-    remoteSha = await putRemote(remote, null, "Set up Punch In");
+async function doSignIn() {
+  $("signInBtn").disabled = true;
+  try {
+    if (user) await backend().signOut(); // "use a different account"
+    await backend().signIn();
+  } catch (e) {
+    showSignIn(explain(e));
+  } finally {
+    $("signInBtn").disabled = false;
   }
+}
+
+let unsubscribe = null, importing = false;
+
+function onUser(u) {
+  user = u;
+  if (unsubscribe) { unsubscribe(); unsubscribe = null; }
+  if (!u) {
+    remote = state = null;
+    pending = [];
+    showSignIn();
+    return;
+  }
+  if ($("signInDialog").open) $("signInDialog").close();
+  setStatus("Loading…");
+  unsubscribe = backend().subscribe(onData, e => {
+    if ((e.code || "").includes("permission-denied")) {
+      showSignIn(`${u.email} isn't on the guest list 🐾 Ask the other person to add it.`, false);
+    } else {
+      setStatus(explain(e), true);
+    }
+  });
+}
+
+async function onData(data, fromCache) {
+  if (!data) {
+    if (fromCache || importing) return; // the server may still have it
+    importing = true;
+    try {
+      const legacy = await fetchLegacy(); // bring over the old GitHub data if this phone had it
+      await backend().transact(cur => cur || clone(legacy || DEFAULT_STATE));
+      if (legacy) toast("Moved your data over from GitHub ✨");
+      forgetLegacy();
+    } catch (e) {
+      setStatus(explain(e), true);
+    } finally {
+      importing = false;
+    }
+    return; // the snapshot fires again with the new document
+  }
+  const next = normalize(clone(data));
+  // A fresh, empty space but this phone still has the old GitHub data: offer to bring it over.
+  if (legacyCreds() && !importing) {
+    if (!Object.keys(next.checks).length) {
+      importing = true;
+      const legacy = await fetchLegacy();
+      if (legacy) {
+        await backend().transact(() => clone(legacy)).catch(e => setStatus(explain(e), true));
+        toast("Moved your data over from GitHub ✨");
+      }
+      importing = false;
+    }
+    forgetLegacy();
+  }
+  if (remote) announce(remote, next);
+  remote = next;
   rebuild();
   render();
   setStatus("");
-  if (cfg.me === null) askWho();
+  if (cfg.me === null && !$("whoDialog").open) askWho();
 }
 
 // ---------- boot ----------
@@ -1042,17 +1042,21 @@ $("missCard").onclick = e => {
 };
 wireSettings();
 
-setInterval(poll, POLL_MS);
+$("signInBtn").onclick = doSignIn;
+$("signInDialog").addEventListener("cancel", e => e.preventDefault());
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden) { render(); poll(); } // also rolls over to a new day
+  if (!document.hidden) render(); // also rolls over to a new day
   else flush();
 });
 window.addEventListener("beforeunload", e => {
   if (pending.length || flushing) { flush(); e.preventDefault(); }
 });
 
-if (cfg.repo && cfg.token) {
-  start().catch(e => { setStatus(explain(e), true); askSetup(); });
-} else {
-  askSetup();
+function boot() { backend().onUser(onUser); }
+if (window.PunchBackend) boot();
+else {
+  window.addEventListener("punchin-backend", boot, { once: true });
+  setTimeout(() => {
+    if (!window.PunchBackend) setStatus("Couldn't load sign-in. Check your connection and reopen the app.", true);
+  }, 10000);
 }

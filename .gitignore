@@ -1,1 +1,5 @@
 .DS_Store
+firestore.rules
+.firebaserc
+.firebase/
+firebase-debug.log

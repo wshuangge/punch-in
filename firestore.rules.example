@@ -1,0 +1,19 @@
+rules_version = '2';
+// Copy to firestore.rules (git-ignored, so your addresses stay out of this
+// public repo), put in your two Gmail addresses, then:
+//   firebase deploy --only firestore:rules
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function invited() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email.lower() in [
+          'person.one@gmail.com',
+          'person.two@gmail.com'
+        ];
+    }
+    match /spaces/{space} {
+      allow read, write: if invited();
+    }
+  }
+}

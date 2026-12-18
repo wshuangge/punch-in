@@ -10,54 +10,59 @@ A tiny shared daily-todo tracker for two people. It's nominally for the gym, but
 - 🔥 Streaks, plus a month calendar with a progress dot per person per day.
 - 💕 Special dates (anniversary, birthdays, trips): chips like *Together · day 729 · 2nd in 2 days*, marked on the calendar.
 - 🩸 Optional period tracking for one of you: log start and end, and see predicted periods, the fertile window and likely ovulation on the calendar. Predictions use the average of the last six cycles, assume 28 days until there's history, and are estimates, not medical advice. Each phone can hide it.
-- You see each other's check-ins within ~15 seconds.
+- You see each other's check-ins, moods and 💗 within about a second.
 
-## How it works (all on GitHub)
+## How it works
 
 | Piece | Where |
 | --- | --- |
-| The app (this repo: `index.html`, `app.js`, `style.css`) | **GitHub Pages**, public |
-| Your data (`data.json`) | A separate **private** repo, e.g. `punch-in-data` |
+| The app (`index.html`, `app.js`, `style.css`, `backend.js`) | **GitHub Pages**, this repo |
+| Sign-in | **Google sign-in** via Firebase Authentication |
+| Your data | One **Firestore** document (`spaces/main`), synced live to both phones |
+| Who's allowed | An allowlist of two Gmail addresses in the Firestore **security rules**, enforced by Google's servers |
 
-The page talks to the GitHub API straight from the browser, using a token saved on each phone. Every punch-in is a commit to `data.json`, so the data repo's commit log doubles as a full history. There's no server and nothing to pay for.
+There are no tokens or passwords to share: each of you taps **Sign in with Google** once. Anyone else who signs in sees "not on the guest list" and can't read or write anything. Firebase's free plan is far more than two people need.
 
-## Setup (once, about 5 minutes)
+## Setup (once)
 
-1. **Create the data repo.** On github.com/new, make a **private** repo called `punch-in-data`. Leave it empty; the app creates `data.json` the first time it runs.
-2. **Turn on Pages for this repo.** Go to *punch-in → Settings → Pages → Build and deployment*, set Source to *Deploy from a branch* and Branch to `main` / `(root)`. The app will be at `https://<your-username>.github.io/punch-in/`.
-3. **Make a token.** Go to *GitHub → Settings → Developer settings → Fine-grained tokens → Generate new token*.
-   - Repository access: **Only select repositories → `punch-in-data`**
-   - Permissions → Repository → **Contents: Read and write** (Metadata: read-only is added automatically)
-   - Pick an expiration you're happy with (up to 1 year). When it expires, make a new one and reconnect.
-4. **Open the app** on your phone, enter `your-username/punch-in-data` and the token, then pick who you are.
-5. **Set up your girlfriend's phone.** Send her `https://<you>.github.io/punch-in/#repo=<you>/punch-in-data` (the repo name fills itself in) and give her the token privately, e.g. AirDrop or in person, not in a public place. She doesn't need a GitHub account.
-6. On iPhone: *Share → Add to Home Screen* so it opens like an app.
+1. **Create a Firebase project** at console.firebase.google.com (Analytics not needed).
+2. **Add a web app** (the `</>` icon) and copy its config object into `firebase-config.js`.
+3. **Authentication → Get started → Google → Enable.** Then in *Authentication → Settings → Authorized domains*, add `<your-username>.github.io`.
+4. **Firestore Database → Create database** (production mode, any location).
+5. **Rules:** copy `firestore.rules.example` to `firestore.rules`, put in your two Gmail addresses, and publish it, either by pasting into *Firestore → Rules* or with `firebase deploy --only firestore:rules`. `firestore.rules` is git-ignored so your addresses stay out of this public repo.
+6. Push to GitHub. Pages serves the site at `https://<your-username>.github.io/punch-in/`.
+7. On each phone: open it, **Sign in with Google**, pick who you are. On iPhone, *Share → Add to Home Screen*.
 
-Then open ⚙︎ to rename yourselves and add, edit, reorder or remove todos.
+Moving from the old GitHub-token setup: the first phone that signs in and still has the old token copies your `data.json` into Firestore, then forgets the token.
 
 ## Privacy notes
 
-- The token can only touch `punch-in-data`, and only its file contents. Anyone with the token can read and edit your todos, and nothing else.
-- The token is kept in the browser's `localStorage` on each device. *Settings → disconnect* forgets it.
-- The app repo is public, but it contains no data.
+- The Firebase config in `firebase-config.js` is public by design. It only says which project to talk to; the security rules decide who gets in.
+- Your Gmail addresses live only in the deployed rules, not in this repo.
 
 ## Running locally
 
-Any static file server works:
-
 ```sh
 python3 -m http.server 8000
-# open http://localhost:8000
+# open http://localhost:8000 (add "localhost" to Firebase's authorized domains if needed)
 ```
 
 ## Data format
 
+One Firestore document with these fields:
+
 ```json
 {
-  "version": 1,
   "people": ["Alex", "Sam"],
+  "avatars": ["🐶", "🐷"],
+  "together": "2025-01-01",
   "tasks": [{ "id": "gym", "name": "Gym", "emoji": "🏋️", "target": 1, "owner": "both" }],
-  "checks": { "2026-12-18": { "0": { "gym": 1 }, "1": { "gym": 1 } } }
+  "checks": { "2026-12-18": { "0": { "gym": 1 }, "1": { "gym": 1 } } },
+  "moods": { "2026-12-18": { "0": "😊" } },
+  "miss": { "2026-12-18": { "1": 3 } },
+  "periodPerson": 1,
+  "periods": [{ "start": "2026-11-21", "end": "2026-11-25" }],
+  "specials": [{ "id": "x1", "name": "Her birthday", "emoji": "🎂", "date": "2000-05-01", "yearly": true }]
 }
 ```
 
