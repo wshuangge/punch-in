@@ -9,6 +9,9 @@
   <meta name="apple-mobile-web-app-title" content="Punch In">
   <title>Punch In</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🐶</text></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&display=swap">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -29,7 +32,7 @@
     <section id="specials" class="specials" aria-label="Special dates" hidden></section>
     <section id="homeExtras" class="extras" hidden></section>
 
-    <h2 class="section-title">Today's punch-ins</h2>
+    <h2 class="section-title">Today's little missions ✨</h2>
     <main id="homeBoard" class="board"></main>
   </div>
 
@@ -81,8 +84,8 @@
   <!-- Who is using this phone? -->
   <dialog id="whoDialog">
     <form method="dialog">
-      <h2>Who's this?</h2>
-      <p>This phone will punch in as:</p>
+      <h2>Who's this cutie?</h2>
+      <p class="hint">This phone will punch in as:</p>
       <div id="whoChoices" class="who-choices"></div>
     </form>
   </dialog>
@@ -90,7 +93,7 @@
   <!-- Mood picker -->
   <dialog id="moodDialog">
     <form method="dialog">
-      <h2>How are you feeling?</h2>
+      <h2>How are you feeling today?</h2>
       <div id="moodChoices" class="mood-grid"></div>
       <div class="dialog-actions"><button value="close" class="pill ghost">Cancel</button></div>
     </form>

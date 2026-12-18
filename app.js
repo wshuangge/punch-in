@@ -241,7 +241,10 @@ function announce(before, after) {
   const missed = (s => ((s.miss || {})[t] || {})[other] || 0);
   const mood = (s => ((s.moods || {})[t] || {})[other] || null);
   const n = missed(after) - missed(before);
-  if (n > 0) toast(`${name} is thinking of you 💗${n > 1 ? " ×" + n : ""}`);
+  if (n > 0) {
+    toast(`${name} misses you 💗${n > 1 ? " ×" + n : ""}`);
+    burst((window.innerWidth || 400) / 2, 80, ["💗", "💕", "💖"], 12, 120);
+  }
   else if (mood(after) && mood(after) !== mood(before)) toast(`${name} is feeling ${mood(after)}`);
 }
 
@@ -399,9 +402,99 @@ function specialLabelOn(sp, date) {
   return `${ordinal(yrs)} anniversary · day ${daysBetween(sp.date, date) + 1}`;
 }
 
+// ---------- mascots (original sticker-style art) ----------
+const INK = "#3a2e26";
+const MASCOTS = { "🐶": "dog", "🐷": "pig" };
+
+// expr: "sleepy" (nothing done yet), "normal", "happy" (all done)
+function mascotSvg(kind, expr) {
+  const S = `stroke="${INK}" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"`;
+  const eyes = expr === "happy"
+    ? `<path d="M32 50q5-7 10 0M58 50q5-7 10 0" fill="none" ${S} stroke-width="3.2"/>`
+    : expr === "sleepy"
+    ? `<path d="M32 48q5 4.5 10 0M58 48q5 4.5 10 0" fill="none" ${S} stroke-width="3.2"/>`
+    : `<circle cx="37" cy="48" r="4.8" fill="${INK}"/><circle cx="63" cy="48" r="4.8" fill="${INK}"/>` +
+      `<circle cx="38.7" cy="46.2" r="1.7" fill="#fff"/><circle cx="64.7" cy="46.2" r="1.7" fill="#fff"/>`;
+  const cheeks = `<ellipse cx="26.5" cy="61" rx="5.5" ry="3.4" fill="#ff8fa3" opacity=".6"/>` +
+    `<ellipse cx="73.5" cy="61" rx="5.5" ry="3.4" fill="#ff8fa3" opacity=".6"/>`;
+  const extra = expr === "happy"
+    ? `<path d="M87 10l2.2 5.3 5.3 2.2-5.3 2.2L87 25l-2.2-5.3-5.3-2.2 5.3-2.2z" fill="#ffc94a" ${S} stroke-width="1.6"/>` +
+      `<path d="M12 18l1.4 3.4 3.4 1.4-3.4 1.4L12 27.6l-1.4-3.4-3.4-1.4 3.4-1.4z" fill="#ffc94a" ${S} stroke-width="1.4"/>`
+    : expr === "sleepy"
+    ? `<text x="76" y="22" font-size="15" font-weight="700" fill="${INK}" font-family="Fredoka,sans-serif">z</text>` +
+      `<text x="86" y="11" font-size="10" font-weight="700" fill="${INK}" font-family="Fredoka,sans-serif">z</text>`
+    : "";
+  let body;
+  if (kind === "dog") {
+    body =
+      `<path d="M22 28C8 30 3 58 13 70c7 8 18-1 19-14 1-10-2-22-10-28z" fill="#b97a48" ${S}/>` +
+      `<path d="M78 28c14 2 19 30 9 42-7 8-18-1-19-14-1-10 2-22 10-28z" fill="#b97a48" ${S}/>` +
+      `<ellipse cx="50" cy="52" rx="31" ry="29" fill="#fff6ea" ${S}/>` +
+      `<path d="M58 31c9-3 18 4 18 13 0 7-7 11-13 8-7-3-11-17-5-21z" fill="#ecbd8d"/>` +
+      eyes + cheeks +
+      `<ellipse cx="50" cy="64.5" rx="13" ry="9.5" fill="#fff" ${S}/>` +
+      `<ellipse cx="50" cy="59" rx="5.8" ry="4.3" fill="${INK}"/>` +
+      `<ellipse cx="48.2" cy="57.7" rx="1.7" ry="1.1" fill="#fff"/>` +
+      (expr === "sleepy" ? "" : `<path d="M46.4 68.5q3.6 9.5 7.2 0z" fill="#ff7b8f" ${S} stroke-width="1.8"/>`) +
+      `<path d="M50 63.2v3.6M50 66.8q-4 4-8 1M50 66.8q4 4 8 1" fill="none" ${S} stroke-width="2"/>` +
+      `<g fill="#fff6ea" ${S}><ellipse cx="33" cy="87" rx="9.5" ry="6.8"/><ellipse cx="67" cy="87" rx="9.5" ry="6.8"/></g>` +
+      `<path d="M30 85v3.4M36 85v3.4M64 85v3.4M70 85v3.4" ${S} stroke-width="1.6"/>`;
+  } else {
+    body =
+      `<path d="M27 33 18 9l24 15z" fill="#f59bb2" ${S}/>` +
+      `<path d="M73 33 82 9 58 24z" fill="#f59bb2" ${S}/>` +
+      `<ellipse cx="50" cy="54" rx="33" ry="29" fill="#ffc8d4" ${S}/>` +
+      eyes + cheeks +
+      `<ellipse cx="50" cy="63" rx="12.5" ry="8.6" fill="#ff9fb7" ${S}/>` +
+      `<ellipse cx="45.6" cy="63" rx="2.1" ry="3.3" fill="#b44d6a"/><ellipse cx="54.4" cy="63" rx="2.1" ry="3.3" fill="#b44d6a"/>` +
+      (expr === "sleepy" ? `<path d="M46 75.5h8" fill="none" ${S} stroke-width="2"/>`
+                         : `<path d="M44.5 74.5q5.5 4.5 11 0" fill="none" ${S} stroke-width="2"/>`) +
+      `<g fill="#ffc8d4" ${S}><ellipse cx="33" cy="88" rx="9.5" ry="6.8"/><ellipse cx="67" cy="88" rx="9.5" ry="6.8"/></g>` +
+      `<path d="M33 85.5v4M67 85.5v4" ${S} stroke-width="1.6"/>`;
+  }
+  return `<svg viewBox="0 0 100 100" aria-hidden="true">${body}${extra}</svg>`;
+}
+
+const exprFor = pct => (pct >= 1 ? "happy" : pct > 0 ? "normal" : "sleepy");
+
+// A person's avatar: our drawn mascot for 🐶/🐷, otherwise their emoji.
+function avatarEl(p, cls, expr) {
+  const kind = MASCOTS[state.avatars[p]];
+  if (!kind) return h("span", { class: cls + " emoji-avatar" }, state.avatars[p]);
+  const el = h("span", { class: cls + " mascot " + kind });
+  el.innerHTML = mascotSvg(kind, expr || "normal");
+  return el;
+}
+
+// ---------- little celebrations ----------
+const reducedMotion = () => !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+const sparkFor = p => ({ dog: ["🐾", "✨", "💛"], pig: ["💕", "✨", "🌸"] })[MASCOTS[state.avatars[p]]] || ["✨", "💖", "⭐"];
+const cheerFor = p => ({ dog: "Woof!", pig: "Oink!" })[MASCOTS[state.avatars[p]]] || "Yay!";
+
+function burst(x, y, emojis, n = 7, spread = 70) {
+  if (!document.body || reducedMotion()) return;
+  for (let i = 0; i < n; i++) {
+    const a = (Math.PI * 2 * i) / n + Math.random() * 0.6;
+    const r = spread * (0.6 + Math.random() * 0.6);
+    const el = h("span", {
+      class: "burst",
+      style: `left:${x}px;top:${y}px;--dx:${Math.cos(a) * r}px;--dy:${Math.sin(a) * r - 30}px;--rot:${(Math.random() - .5) * 60}deg`,
+    }, emojis[i % emojis.length]);
+    document.body.append(el);
+    setTimeout(() => el.remove(), 1100);
+  }
+}
+
+function celebrate(p) {
+  toast(`${cheerFor(p)} ${state.people[p]} finished everything today 🎉`);
+  const w = window.innerWidth || 400, hgt = window.innerHeight || 700;
+  burst(w / 2, hgt / 2.4, sparkFor(p).concat("🎉"), 16, 150);
+}
+
 // ---------- rendering ----------
 let viewDate = todayKey();   // the day open in the Calendar tab
 let tab = "home";
+let justTapped = null;   // the todo just punched, so only it plays the pop animation
 
 const MOODS = ["😊", "🥰", "😎", "🥳", "😌", "😐", "😴", "🤒", "😢", "😤", "🤯", "🍕"];
 
@@ -452,6 +545,7 @@ function heartSvg(cls, id) {
 
 function render() {
   if (!state) return;
+  setTimeout(() => { justTapped = null; }, 0);
   const today = todayKey();
   if (viewDate > today) viewDate = today;
 
@@ -484,7 +578,7 @@ function personBadge(p, today) {
   const pct = dayProgress(state, today, p);
   const mood = moodOf(state, today, p);
   return h("div", { class: "hero-person p" + p },
-    h("div", { class: "avatar" }, state.avatars[p],
+    h("div", { class: "avatar" }, avatarEl(p, "hero-mascot", exprFor(pct)),
       mood ? h("span", { class: "avatar-mood", title: "Mood today" }, mood) : null),
     h("span", { class: "battery", title: "Today's todos" },
       h("span", { class: "batt-icon" }, h("span", { class: "batt-fill", style: `--pct:${pct}` })),
@@ -505,8 +599,8 @@ function renderHero(today) {
   const done0 = dayProgress(state, today, 0) >= 1, done1 = dayProgress(state, today, 1) >= 1;
   const pill = h("div", { class: "hero-pill" },
     streakN >= 1 ? `🔥 ${streakN}-day duo streak`
-      : done0 && done1 ? "Both done today 🎉"
-      : "Finish today together");
+      : done0 && done1 ? "You both did it! 🎉"
+      : "Let's go, team! 💪");
   hero.replaceChildren(
     h("span", { class: "spark s1" }, "✦"), h("span", { class: "spark s2" }, "✦"),
     h("span", { class: "spark s3" }, "✦"), h("span", { class: "spark s4" }, "✦"),
@@ -528,7 +622,7 @@ function renderDuoCards(today) {
   $("missCard").replaceChildren(
     h("span", { class: "duo-top" }),
     heartSvg("duo-heart", "hg-miss"),
-    h("strong", {}, "Thinking of you"),
+    h("strong", {}, "Miss you"),
     h("span", { class: "muted small" },
       got ? `${state.people[other]} sent ${got} 💗 today` : sent ? `You sent ${sent} today` : "Tap to send a 💗"),
   );
@@ -672,12 +766,12 @@ function renderBoard(board, date) {
     const allDone = ts.length && doneCount === ts.length;
     const card = h("section", { class: "card p" + p + (allDone ? " all-done" : "") },
       h("header", {},
-        h("h2", {}, h("span", { class: "card-avatar" }, state.avatars[p]), state.people[p],
+        h("h2", {}, h("span", { class: "card-avatar" }, avatarEl(p, "mini", exprFor(dayProgress(state, date, p)))), state.people[p],
           p === m ? h("span", { class: "you" }, "you") : null),
         h("span", { class: "score" }, allDone ? "All done 🎉" : `${doneCount}/${ts.length}`),
       ),
       h("ul", { class: "tasks" }, ts.map(t => taskRow(p, t, date))),
-      ts.length ? null : h("p", { class: "hint" }, "No todos yet. Add some in settings."),
+      ts.length ? null : h("p", { class: "hint" }, "Nothing here yet. Add a todo in Settings ✨"),
     );
     board.append(card);
   }
@@ -688,12 +782,16 @@ function taskRow(p, t, date) {
   const done = n >= t.target;
   const s = streak(state, p, t, date);
   const multi = t.target > 1;
-  const tap = () => {
-    if (!multi) opCheck(date, p, t.id, done ? -1 : 1);
-    else if (!done) opCheck(date, p, t.id, 1);
-    else setStatus("Already maxed. Use − to undo.");
+  const tap = e => {
+    if (multi && done) return setStatus("All done for today. Use − to undo.");
+    const up = !done;
+    const wasAll = dayProgress(state, date, p) >= 1;
+    if (up) { justTapped = `${date}|${p}|${t.id}`; burst(e.clientX, e.clientY, [t.emoji].concat(sparkFor(p))); }
+    opCheck(date, p, t.id, up ? 1 : -1);
+    if (up && !wasAll && dayProgress(state, date, p) >= 1) celebrate(p);
   };
-  return h("li", { class: "task" + (done ? " done" : "") },
+  const just = justTapped === `${date}|${p}|${t.id}`;
+  return h("li", { class: "task" + (done ? " done" : "") + (just ? " just" : "") },
     h("button", { class: "task-main", onclick: tap, "aria-pressed": String(done) },
       h("span", { class: "emoji" }, t.emoji),
       h("span", { class: "tname" }, t.name,
@@ -882,7 +980,8 @@ function openSettings(focusId) {
 function askWho() {
   const box = $("whoChoices");
   box.replaceChildren(...[0, 1].map(p =>
-    h("button", { class: "primary", value: String(p), onclick: () => { cfg.me = p; render(); } }, state.people[p])));
+    h("button", { class: "who-btn p" + p, value: String(p), onclick: () => { cfg.me = p; render(); } },
+      avatarEl(p, "who-mascot", "happy"), h("span", {}, state.people[p]))));
   $("whoDialog").showModal();
 }
 
@@ -936,6 +1035,7 @@ document.querySelectorAll(".tabbar [data-tab]").forEach(b => {
 $("moodCard").onclick = () => openMoodPicker();
 $("missCard").onclick = e => {
   opMiss(todayKey(), me());
+  burst(e.clientX, e.clientY, ["💗", "💕", "💖"], 9, 80);
   const c = $("missCard");
   c.classList.remove("pop"); void c.offsetWidth; c.classList.add("pop");
   setStatus(`Sent 💗 to ${state.people[1 - me()]}`);
