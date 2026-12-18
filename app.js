@@ -228,33 +228,41 @@ function queueNotify(date, p, taskId) {
   notifyTimer = setTimeout(sendNotify, wait);
 }
 
-// What to say, from the current state (so un-ticked items are left out).
-function notifyLines() {
-  const today = todayKey(), m = me(), lines = [], emojis = [];
+// What to say, from the current state (so un-ticked items are left out):
+// "just" = what was ticked in this batch (the subject), "today" = the whole
+// checklist so far with streaks (the body).
+function notifyPayload() {
+  const today = todayKey(), m = me(), just = [];
   for (const key of notifyKeys) {
     const [date, ps, taskId] = key.split("|"), p = Number(ps);
     const t = findTask(state, taskId), n = countFor(state, date, p, taskId);
     if (!t || n <= 0) continue;
-    const who = p === m ? "" : ` (for ${state.people[p]})`;
-    const when = date === today ? "" : ` · ${fmtDay(date)}`;
-    lines.push(`${t.emoji} ${t.name}${t.repeat && n > 1 ? ` ×${n}` : ""}${who}${when}`);
-    emojis.push(t.emoji);
+    just.push({ emoji: t.emoji, name: t.name, n: t.repeat ? n : 0,
+      for: p === m ? "" : state.people[p], date: date === today ? "" : fmtDay(date) });
   }
   const ts = tasksFor(state, m);
-  const doneToday = ts.filter(t => countFor(state, today, m, t.id) >= t.target).length;
-  if (lines.length) lines.push(doneToday === ts.length && ts.length
-    ? `🎉 ${state.people[m]} finished everything today!`
-    : `${doneToday}/${ts.length} done today`);
-  return { lines, emojis };
+  const todayList = ts.map(t => {
+    const n = countFor(state, today, m, t.id);
+    return { emoji: t.emoji, name: t.name, done: n >= t.target, n: t.repeat ? n : 0, streak: streak(state, m, t, today) };
+  });
+  // Days in a row this person finished everything (counting today only once it's finished).
+  const allDone = d => dayProgress(state, d, m) >= 1;
+  let d = allDone(today) ? today : addDays(today, -1), mine = 0;
+  while (mine < 3650 && allDone(d)) { mine++; d = addDays(d, -1); }
+  return {
+    avatar: state.avatars[m], just, today: todayList,
+    done: todayList.filter(x => x.done).length, total: todayList.length,
+    streak: mine, duo: duoStreak(state, today), partner: state.people[1 - m],
+  };
 }
 
 async function sendNotify() {
   clearTimeout(notifyTimer);
   notifyTimer = null; notifyFirst = 0;
   if (!notifyKeys.size || !state) return;
-  const { lines, emojis } = notifyLines();
+  const payload = notifyPayload();
   notifyKeys = new Set();
-  if (!emojis.length) return;
+  if (!payload.just.length) return;
   try {
     const idToken = await backend().idToken();
     if (!idToken) return;
@@ -262,7 +270,7 @@ async function sendNotify() {
     await fetch(window.PUNCHIN_NOTIFY_URL, {
       method: "POST", mode: "no-cors", keepalive: true,
       headers: { "Content-Type": "text/plain" },
-      body: JSON.stringify({ idToken, avatar: state.avatars[me()], emojis, lines }),
+      body: JSON.stringify({ idToken, ...payload }),
     });
   } catch (e) {
     console.warn("notify failed", e);
