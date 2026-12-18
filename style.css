@@ -273,8 +273,8 @@ code { font-size: .9em; background: var(--line); padding: 1px 5px; border-radius
 .legend { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; font-size: .75rem; color: var(--muted); margin-top: 10px; }
 .legend span { display: flex; align-items: center; gap: 4px; }
 .sw { width: 12px; height: 12px; border-radius: 4px; display: inline-block; }
-.sw.p0 { background: var(--p0); border-radius: 50%; }
-.sw.p1 { background: var(--p1); border-radius: 50%; }
+.sw.p0 { background: var(--p0-soft); border: 1.5px solid var(--p0); }
+.sw.p1 { background: var(--p1-soft); border: 1.5px solid var(--p1); }
 .sw.period { background: var(--rose-soft); }
 .sw.predicted { border: 1.5px dashed var(--rose); }
 .sw.fertile { background: var(--green-soft); }
@@ -404,3 +404,18 @@ dialog.signin { text-align: center; width: min(380px, calc(100vw - 32px)); paddi
 }
 .google-btn:disabled { opacity: .6; }
 .signin .error { margin-top: 14px; }
+
+/* calendar: what each person did that day */
+.cal-day { justify-content: flex-start; padding-top: 6px; gap: 3px; min-height: 60px; }
+.cal-rows { display: grid; gap: 2px; width: 100%; padding: 0 3px; }
+.cal-row {
+  display: flex; justify-content: center; align-items: center; gap: 0;
+  height: 13px; border-radius: 6px; font-size: 10px; line-height: 1; overflow: hidden;
+}
+.cal-row.p0 { background: var(--p0-soft); }
+.cal-row.p1 { background: var(--p1-soft); }
+.cal-row.empty { background: transparent; }
+.cal-row .partial { opacity: .35; filter: grayscale(.6); }
+.cal-row .more { font-size: 8px; font-weight: 700; color: var(--muted); margin-left: 1px; }
+.cal-row .stamp { font-size: 11px; }
+.cal-day.future .cal-rows, .cal-day.outside.future .cal-rows { visibility: hidden; }

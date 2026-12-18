@@ -603,9 +603,20 @@ function dayCell(k, today, cyc, outside) {
     else if (cyc.ovulation.has(k)) cls += " fertile ovulation";
     else if (cyc.fertile.has(k)) cls += " fertile";
   }
-  const dots = future ? [] : [0, 1].map(p => {
-    const pct = dayProgress(state, k, p);
-    return h("span", { class: "dot p" + p, style: `--pct:${pct}` });
+  // One tiny row per person: emojis of what they did (faded if only partly done),
+  // or just their animal when they finished everything that day.
+  const rows = future ? [] : [0, 1].map(p => {
+    const ts = tasksFor(state, p);
+    const did = ts.map(t => ({ t, n: countFor(state, k, p, t.id) })).filter(x => x.n > 0);
+    let kids = [];
+    if (ts.length && did.length === ts.length && did.every(x => x.n >= x.t.target)) {
+      kids = [h("span", { class: "stamp" }, state.avatars[p])];
+    } else if (did.length) {
+      const fit = did.length > 3 ? 2 : 3;
+      kids = did.slice(0, fit).map(x => h("span", { class: x.n >= x.t.target ? "" : "partial" }, x.t.emoji));
+      if (did.length > fit) kids.push(h("span", { class: "more" }, "+" + (did.length - fit)));
+    }
+    return h("span", { class: "cal-row p" + p + (kids.length ? "" : " empty") }, kids);
   });
   const sp = specialsOn(state, k)[0];
   const isTogether = state.together && state.together < k && occurrenceIn({ date: state.together }, d.getFullYear()) === k;
@@ -617,7 +628,7 @@ function dayCell(k, today, cyc, outside) {
     "aria-label": d.toDateString() + (sp ? `, ${sp.name}` : ""),
   },
     h("span", { class: "wn" }, d.getDate()),
-    h("span", { class: "dots" }, dots),
+    h("span", { class: "cal-rows" }, rows),
     mark ? h("span", { class: "mark" }, mark) : null,
   );
 }
@@ -641,8 +652,8 @@ function renderCalendar(today, cyc) {
       onclick: () => { viewDate = minKey(nextFirst, today); render(); } }, "›"),
   );
   const legend = h("div", { class: "legend" },
-    h("span", {}, h("i", { class: "sw p0" }), state.people[0]),
-    h("span", {}, h("i", { class: "sw p1" }), state.people[1]),
+    h("span", {}, h("i", { class: "sw p0" }), `${state.people[0]} (top)`),
+    h("span", {}, h("i", { class: "sw p1" }), `${state.people[1]} (bottom)`),
     cyc ? [
       h("span", {}, h("i", { class: "sw period" }), "Period"),
       h("span", {}, h("i", { class: "sw predicted" }), "Predicted"),
