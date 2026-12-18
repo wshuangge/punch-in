@@ -25,9 +25,10 @@ const DEFAULT_STATE = {
   ],
   // checks[date][personIndex][taskId] = count
   checks: {},
-  // period tracking: off (null) or the index of the person being tracked
-  periodPerson: null,
-  periods: [],   // [{ start: "YYYY-MM-DD", end: "YYYY-MM-DD" | null }]
+  // "m" | "f" | null per person (data only, never shown). Anyone "f" gets the
+  // 🩸 button, cycle tracking and predictions; nothing is tied to a name.
+  sexes: [null, null],
+  cycles: {},    // cycles[person] = [{ start: "YYYY-MM-DD", end: "YYYY-MM-DD" | null }]
   specials: [],  // [{ id, name, emoji, date: "YYYY-MM-DD", yearly: bool }]
   moods: {},     // moods[date][person] = emoji
   miss: {},      // miss[date][person] = 💗 sent that day
@@ -129,9 +130,16 @@ function normalize(d) {
   d.people = Array.isArray(d.people) && d.people.length === 2 ? d.people : clone(DEFAULT_STATE.people);
   d.tasks = Array.isArray(d.tasks) ? d.tasks : [];
   d.checks = d.checks && typeof d.checks === "object" ? d.checks : {};
-  d.periods = Array.isArray(d.periods) ? d.periods : [];
   d.specials = Array.isArray(d.specials) ? d.specials : [];
-  if (d.periodPerson !== 0 && d.periodPerson !== 1) d.periodPerson = null;
+  d.sexes = Array.isArray(d.sexes) && d.sexes.length === 2 ? d.sexes : [null, null];
+  d.cycles = d.cycles && typeof d.cycles === "object" && !Array.isArray(d.cycles) ? d.cycles : {};
+  // Older data: one tracked person (periodPerson) with one list of periods.
+  if (d.periodPerson === 0 || d.periodPerson === 1) {
+    if (!d.cycles[d.periodPerson] && Array.isArray(d.periods)) d.cycles[d.periodPerson] = d.periods;
+    if (!d.sexes[d.periodPerson]) d.sexes[d.periodPerson] = "f";
+  }
+  delete d.periodPerson;
+  delete d.periods;
   d.avatars = Array.isArray(d.avatars) && d.avatars.length === 2 ? d.avatars : clone(DEFAULT_STATE.avatars);
   d.emails = Array.isArray(d.emails) && d.emails.length === 2 ? d.emails : [null, null];
   if (typeof d.together !== "string") d.together = null;
@@ -303,50 +311,58 @@ function opEditTask(id, changes) {
 }
 
 const MAX_PERIOD = 10;           // an un-ended period is assumed over after this many days
-const sortPeriods = s => s.periods.sort((a, b) => (a.start < b.start ? -1 : 1));
+const isFemale = (s, p) => s.sexes[p] === "f";
+const tracked = s => [0, 1].filter(p => isFemale(s, p));
+const periodsOf = (s, p) => s.cycles[p] || [];                    // read
+const periodsFor = (s, p) => s.cycles[p] || (s.cycles[p] = []);   // write (inside ops)
+const sortPeriods = list => list.sort((a, b) => (a.start < b.start ? -1 : 1));
 const periodEnd = p => p.end || addDays(p.start, MAX_PERIOD - 1);
-const periodAt = (s, date) => s.periods.find(p => p.start <= date && date <= periodEnd(p));
+const periodAt = (list, date) => list.find(p => p.start <= date && date <= periodEnd(p));
 // The period that "Period ended" on `date` would close: latest one started within ~2 weeks before.
-const periodToEnd = (s, date) =>
-  s.periods.filter(p => p.start <= date && daysBetween(p.start, date) < MAX_PERIOD + 4).pop();
+const periodToEnd = (list, date) =>
+  list.filter(p => p.start <= date && daysBetween(p.start, date) < MAX_PERIOD + 4).pop();
 
-function opPeriodStart(date) {
+function opPeriodStart(who, date) {
   doOp(s => {
-    if (periodAt(s, date)) return;
-    s.periods.push({ start: date, end: null });
-    sortPeriods(s);
-  }, `🩸 Period started (${date})`);
+    const list = periodsFor(s, who);
+    if (periodAt(list, date)) return;
+    list.push({ start: date, end: null });
+    sortPeriods(list);
+  }, `🩸 ${state.people[who]}: period started (${date})`);
 }
-function opPeriodEnd(date) {
-  doOp(s => { const p = periodToEnd(s, date); if (p) p.end = date; }, `🩸 Period ended (${date})`);
+function opPeriodEnd(who, date) {
+  doOp(s => { const p = periodToEnd(periodsFor(s, who), date); if (p) p.end = date; },
+    `🩸 ${state.people[who]}: period ended (${date})`);
 }
 // Mark or unmark one day as a period day; neighbouring days join into one period.
-function opPeriodDay(date, on) {
+function opPeriodDay(who, date, on) {
   doOp(s => {
+    let list = periodsFor(s, who);
     const prev = addDays(date, -1), next = addDays(date, 1), today = todayKey();
     const endOf = p => p.end || minKey(today, periodEnd(p));
-    const inP = s.periods.find(p => p.start <= date && date <= endOf(p));
+    const inP = list.find(p => p.start <= date && date <= endOf(p));
     if (on) {
       if (inP) return;
-      const before = s.periods.find(p => p.end && p.end === prev);
-      const after = s.periods.find(p => p.start === next);
-      if (before && after) { before.end = after.end || null; s.periods = s.periods.filter(p => p !== after); }
+      const before = list.find(p => p.end && p.end === prev);
+      const after = list.find(p => p.start === next);
+      if (before && after) { before.end = after.end || null; list = s.cycles[who] = list.filter(p => p !== after); }
       else if (before) before.end = date;
       else if (after) after.start = date;
-      else s.periods.push({ start: date, end: date });
-      sortPeriods(s);
+      else list.push({ start: date, end: date });
+      sortPeriods(list);
     } else {
       if (!inP) return;
       const end = endOf(inP);
-      if (inP.start === date && end === date) s.periods = s.periods.filter(p => p !== inP);
+      if (inP.start === date && end === date) s.cycles[who] = list.filter(p => p !== inP);
       else if (inP.start === date) inP.start = next;
       else if (end === date) inP.end = prev;
-      else { s.periods.push({ start: next, end }); inP.end = prev; sortPeriods(s); }
+      else { list.push({ start: next, end }); inP.end = prev; sortPeriods(list); }
     }
-  }, `🩸 ${on ? "period day" : "not a period day"} (${date})`);
+  }, `🩸 ${state.people[who]}: ${on ? "period day" : "not a period day"} (${date})`);
 }
-function opPeriodRemove(start) {
-  doOp(s => { s.periods = s.periods.filter(p => p.start !== start); }, `🩸 Remove period (${start})`);
+function opPeriodRemove(who, start) {
+  doOp(s => { s.cycles[who] = periodsFor(s, who).filter(p => p.start !== start); },
+    `🩸 ${state.people[who]}: remove period (${start})`);
 }
 function opMood(date, person, emoji) {
   doOp(s => {
@@ -369,9 +385,9 @@ function opEditSpecial(id, changes) {
 // Everything is derived from the list of periods: average cycle length from
 // the gaps between starts (last 6, ignoring implausible ones), average period
 // length from ended periods, ovulation ~14 days before each next start.
-function cycleInfo(s) {
+function cycleInfo(s, who) {
   const today = todayKey();
-  const periods = s.periods.slice().sort((a, b) => (a.start < b.start ? -1 : 1));
+  const periods = periodsOf(s, who).slice().sort((a, b) => (a.start < b.start ? -1 : 1));
   const starts = periods.map(p => p.start);
   const gaps = [];
   for (let i = 1; i < starts.length; i++) {
@@ -408,10 +424,10 @@ function cycleInfo(s) {
     }
     if (next <= today) next = future[0];
   }
-  return { periods, len, plen, actual, predicted, fertile, ovulation, next, late };
+  return { who, periods, len, plen, actual, predicted, fertile, ovulation, next, late };
 }
 
-const periodOn = () => state.periodPerson !== null && cfg.showPeriod;
+const periodOn = () => cfg.showPeriod && tracked(state).length > 0;
 
 // ---------- special dates ----------
 function occurrenceIn(sp, year) {
@@ -549,22 +565,22 @@ function countFor(s, date, person, taskId) {
   return ((s.checks[date] || {})[person] || {})[taskId] || 0;
 }
 // Days the tracked person is on her period (from the logged periods).
-let pdCache = { ref: null, today: null, set: new Set() };
-function periodDays(s) {
-  const today = todayKey();
-  if (pdCache.ref !== s.periods || pdCache.today !== today) {
+const pdCache = {};
+function periodDays(s, who) {
+  const today = todayKey(), list = periodsOf(s, who), c = pdCache[who];
+  if (!c || c.ref !== list || c.today !== today) {
     const set = new Set();
-    for (const p of s.periods) {
+    for (const p of list) {
       const end = p.end || minKey(today, periodEnd(p));
       for (let d = p.start; d <= end; d = addDays(d, 1)) set.add(d);
     }
-    pdCache = { ref: s.periods, today, set };
+    pdCache[who] = { ref: list, today, set };
   }
-  return pdCache.set;
+  return pdCache[who].set;
 }
 // A "periodSkip" todo (健身) is excused on her period days: it counts as done
 // and doesn't break any streak.
-const excused = (s, date, p, t) => !!t.periodSkip && s.periodPerson === p && periodDays(s).has(date);
+const excused = (s, date, p, t) => !!t.periodSkip && isFemale(s, p) && periodDays(s, p).has(date);
 const doneOn = (s, date, p, t) => countFor(s, date, p, t.id) >= t.target || excused(s, date, p, t);
 
 function tasksFor(s, person) {
@@ -621,7 +637,9 @@ function render() {
   document.querySelectorAll && document.querySelectorAll(".tabbar [data-tab]").forEach(b =>
     b.classList.toggle("active", b.dataset.tab === tab));
 
-  const cyc = periodOn() ? cycleInfo(state) : null;
+  // The calendar shades one person's cycle: yours if you're tracked, otherwise the other's.
+  const who = tracked(state).includes(me()) ? me() : tracked(state)[0];
+  const cyc = periodOn() ? cycleInfo(state, who) : null;
   if (tab === "home") {
     renderHero(today);
     renderDuoCards(today);
@@ -816,7 +834,7 @@ function renderCalendar(today, cyc) {
     h("span", {}, h("i", { class: "sw p0" }), `${state.people[0]} (left half)`),
     h("span", {}, h("i", { class: "sw p1" }), `${state.people[1]} (right half)`),
     cyc ? [
-      h("span", {}, h("i", { class: "sw period" }), "Period"),
+      h("span", {}, h("i", { class: "sw period" }), `${state.people[cyc.who]}'s period`),
       h("span", {}, h("i", { class: "sw predicted" }), "Predicted"),
       h("span", {}, h("i", { class: "sw fertile" }), "Fertile"),
     ] : null);
@@ -835,15 +853,15 @@ function renderExtras(box, date, today, cyc) {
     parts.unshift(h("div", { class: "extra-line" }, h("span", { class: "chip-emoji" }, "💕"),
       h("strong", {}, `${ordinal(yrs)} anniversary`), " ", h("span", { class: "muted" }, `day ${daysBetween(state.together, date) + 1}`)));
   }
-  if (cyc) parts.push(periodPanel(date, today, cyc));
+  if (cyc) for (const p of tracked(state)) parts.push(periodPanel(date, today, p === cyc.who ? cyc : cycleInfo(state, p)));
   box.replaceChildren(...parts);
   box.hidden = !parts.length;
 }
 
 function periodPanel(date, today, cyc) {
-  const who = state.people[state.periodPerson];
+  const p = cyc.who, who = state.people[p], list = periodsOf(state, p);
   const lines = [];
-  const current = cyc.actual.has(date) ? periodAt(state, date) : null;
+  const current = cyc.actual.has(date) ? periodAt(list, date) : null;
   const latest = cyc.periods.filter(p => p.start <= date).pop();
 
   if (current) lines.push(`Period day ${daysBetween(current.start, date) + 1}`);
@@ -863,15 +881,15 @@ function periodPanel(date, today, cyc) {
   const btns = [];
   if (current) {
     if (current.end !== date)
-      btns.push(h("button", { class: "pill", onclick: () => opPeriodEnd(date) }, "Period ended"));
+      btns.push(h("button", { class: "pill", onclick: () => opPeriodEnd(p, date) }, "Period ended"));
     btns.push(h("button", { class: "pill ghost", onclick: () => {
-      if (confirm(`Remove the period that started ${fmtDay(current.start)}?`)) opPeriodRemove(current.start);
+      if (confirm(`Remove the period that started ${fmtDay(current.start)}?`)) opPeriodRemove(p, current.start);
     } }, "Remove period"));
   } else {
-    btns.push(h("button", { class: "pill rose", onclick: () => opPeriodStart(date) }, "🩸 Period started"));
-    const open = periodToEnd(state, date);
+    btns.push(h("button", { class: "pill rose", onclick: () => opPeriodStart(p, date) }, "🩸 Period started"));
+    const open = periodToEnd(list, date);
     if (open && !open.end) // forgot to end it within MAX_PERIOD days
-      btns.push(h("button", { class: "pill", onclick: () => opPeriodEnd(date) }, "Period ended"));
+      btns.push(h("button", { class: "pill", onclick: () => opPeriodEnd(p, date) }, "Period ended"));
   }
 
   return h("div", { class: "period-panel" },
@@ -905,8 +923,8 @@ function renderBoard(board, date) {
 function taskRow(p, t, date) {
   const n = countFor(state, date, p, t.id);
   const ticked = n >= t.target;
-  const canRest = !!t.periodSkip && state.periodPerson === p;      // show the 🩸 toggle
-  const resting = canRest && periodDays(state).has(date);
+  const canRest = !!t.periodSkip && isFemale(state, p);            // show the 🩸 toggle
+  const resting = canRest && periodDays(state, p).has(date);
   const done = ticked || resting;
   const s = streak(state, p, t, date);
   const multi = t.target > 1 || !!t.repeat;
@@ -940,7 +958,7 @@ function taskRow(p, t, date) {
       ? h("button", { class: "minus period-btn" + (resting ? " on" : ""), "aria-pressed": String(resting),
           "aria-label": resting ? "取消生理期标记" : "标记生理期（今天休息）",
           title: resting ? "取消生理期标记" : "生理期：今天不健身，不影响连续打卡",
-          onclick: () => opPeriodDay(date, !resting) }, "🩸")
+          onclick: () => opPeriodDay(p, date, !resting) }, "🩸")
       : null,
   );
 }
@@ -1005,14 +1023,11 @@ function renderSettings() {
     ));
   });
 
-  $("periodPerson").replaceChildren(
-    h("option", { value: "", selected: state.periodPerson === null }, "Off"),
-    ...[0, 1].map(p => h("option", { value: String(p), selected: state.periodPerson === p }, state.people[p])));
   $("showPeriod").checked = cfg.showPeriod;
   $("notifyToggle").checked = cfg.notify;
   $("notifyWho").textContent = state.people[1 - me()];
   $("notifyRow").hidden = !window.PUNCHIN_NOTIFY_URL;
-  $("showPeriodRow").hidden = state.periodPerson === null;
+  $("showPeriodRow").hidden = !tracked(state).length;
 
   const sl = $("specialList");
   sl.replaceChildren();
@@ -1081,11 +1096,6 @@ function wireSettings() {
     };
     doOp(s => { if (!findTask(s, task.id)) s.tasks.push(clone(task)); }, `Add todo ${task.emoji} ${task.name}`);
     $("newName").value = ""; $("newEmoji").value = ""; $("newRepeat").checked = false;
-    renderSettings();
-  };
-  $("periodPerson").onchange = e => {
-    const v = e.target.value === "" ? null : Number(e.target.value);
-    doOp(s => { s.periodPerson = v; }, v === null ? "Turn off period tracking" : "Turn on period tracking");
     renderSettings();
   };
   $("showPeriod").onchange = e => { cfg.showPeriod = e.target.checked; render(); };
