@@ -2,10 +2,12 @@
 
 A tiny shared daily-todo tracker for two people. It's nominally for the gym, but works just as well for "eat vegetables", "drink water", "go to the bathroom" or anything else you want to do every day.
 
-- Two side-by-side cards, one per person: tap a todo to punch in.
+- **Home:** a big heart counting the days you've been together, your two avatars (🐶 and 🐷 by default) with today's progress, and your 🔥 duo streak (days in a row you both finished everything).
+- **Sync mood** (today's emoji mood) and **Thinking of you** (tap to send a 💗; the other phone gets a notice).
+- Two cards, one per person: tap a todo to punch in.
 - Todos can be once a day (checkbox) or N times a day (counter, e.g. 6 glasses of water).
 - Each todo is for both of you, or just one person.
-- 🔥 Streaks, plus a week strip or full month calendar with a progress dot per person per day.
+- 🔥 Streaks, plus a month calendar with a progress dot per person per day.
 - 💕 Special dates (anniversary, birthdays, trips): chips like *Together · day 729 · 2nd in 2 days*, marked on the calendar.
 - 🩸 Optional period tracking for one of you: log start and end, and see predicted periods, the fertile window and likely ovulation on the calendar. Predictions use the average of the last six cycles, assume 28 days until there's history, and are estimates, not medical advice. Each phone can hide it.
 - You see each other's check-ins within ~15 seconds.

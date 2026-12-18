@@ -11,11 +11,13 @@ const FLUSH_DELAY_MS = 600;
 const DEFAULT_STATE = {
   version: 1,
   people: ["Player 1", "Player 2"],
+  avatars: ["🐶", "🐷"],
+  together: null, // "YYYY-MM-DD" you got together: drives the big heart
   tasks: [
     { id: "gym", name: "Gym", emoji: "🏋️", target: 1, owner: "both" },
     { id: "veg", name: "Eat vegetables", emoji: "🥦", target: 2, owner: "both" },
     { id: "water", name: "Drink water", emoji: "💧", target: 6, owner: "both" },
-    { id: "bathroom", name: "Bathroom", emoji: "🚽", target: 1, owner: "both" },
+    { id: "bathroom", name: "Bathroom", emoji: "💩", target: 1, owner: "both" },
   ],
   // checks[date][personIndex][taskId] = count
   checks: {},
@@ -23,6 +25,8 @@ const DEFAULT_STATE = {
   periodPerson: null,
   periods: [],   // [{ start: "YYYY-MM-DD", end: "YYYY-MM-DD" | null }]
   specials: [],  // [{ id, name, emoji, date: "YYYY-MM-DD", yearly: bool }]
+  moods: {},     // moods[date][person] = emoji
+  miss: {},      // miss[date][person] = 💗 sent that day
 };
 
 // ---------- config (this device only) ----------
@@ -33,11 +37,9 @@ const cfg = {
   set token(v) { localStorage.setItem("punchin.token", v); },
   get me() { const v = localStorage.getItem("punchin.me"); return v === null ? null : Number(v); },
   set me(v) { localStorage.setItem("punchin.me", String(v)); },
-  get view() { return localStorage.getItem("punchin.view") || "week"; },
-  set view(v) { localStorage.setItem("punchin.view", v); },
   get showPeriod() { return localStorage.getItem("punchin.showPeriod") !== "0"; },
   set showPeriod(v) { localStorage.setItem("punchin.showPeriod", v ? "1" : "0"); },
-  clear() { ["repo", "token", "me", "view", "showPeriod"].forEach(k => localStorage.removeItem("punchin." + k)); },
+  clear() { ["repo", "token", "me", "showPeriod"].forEach(k => localStorage.removeItem("punchin." + k)); },
 };
 
 // ---------- helpers ----------
@@ -150,6 +152,10 @@ function normalize(d) {
   d.periods = Array.isArray(d.periods) ? d.periods : [];
   d.specials = Array.isArray(d.specials) ? d.specials : [];
   if (d.periodPerson !== 0 && d.periodPerson !== 1) d.periodPerson = null;
+  d.avatars = Array.isArray(d.avatars) && d.avatars.length === 2 ? d.avatars : clone(DEFAULT_STATE.avatars);
+  if (typeof d.together !== "string") d.together = null;
+  d.moods = d.moods && typeof d.moods === "object" ? d.moods : {};
+  d.miss = d.miss && typeof d.miss === "object" ? d.miss : {};
   return d;
 }
 
@@ -218,6 +224,7 @@ async function poll() {
   try {
     const r = await fetchRemote();
     if (r.sha !== remoteSha && !flushing && !pending.length) {
+      announce(remote, r.data);
       remote = r.data; remoteSha = r.sha;
       rebuild();
       render();
@@ -225,6 +232,17 @@ async function poll() {
   } catch (e) {
     setStatus(explain(e), true);
   }
+}
+
+// Tell this phone when the other person sent a 💗 or changed their mood.
+function announce(before, after) {
+  if (!before || cfg.me === null) return;
+  const t = todayKey(), other = 1 - cfg.me, name = after.people[other];
+  const missed = (s => ((s.miss || {})[t] || {})[other] || 0);
+  const mood = (s => ((s.moods || {})[t] || {})[other] || null);
+  const n = missed(after) - missed(before);
+  if (n > 0) toast(`${name} is thinking of you 💗${n > 1 ? " ×" + n : ""}`);
+  else if (mood(after) && mood(after) !== mood(before)) toast(`${name} is feeling ${mood(after)}`);
 }
 
 function explain(e) {
@@ -279,6 +297,19 @@ function opPeriodEnd(date) {
 }
 function opPeriodRemove(start) {
   doOp(s => { s.periods = s.periods.filter(p => p.start !== start); }, `🩸 Remove period (${start})`);
+}
+function opMood(date, person, emoji) {
+  doOp(s => {
+    const day = (s.moods[date] ||= {});
+    if (emoji) day[person] = emoji; else delete day[person];
+    if (!Object.keys(day).length) delete s.moods[date];
+  }, `${state.people[person]}: mood ${emoji || "cleared"} (${date})`);
+}
+function opMiss(date, person) {
+  doOp(s => {
+    const day = (s.miss[date] ||= {});
+    day[person] = Math.min((day[person] || 0) + 1, 999);
+  }, `${state.people[person]}: 💗 thinking of ${state.people[1 - person]}`);
 }
 function opEditSpecial(id, changes) {
   doOp(s => { const x = s.specials.find(sp => sp.id === id); if (x) Object.assign(x, changes); }, `Edit date ${id}`);
@@ -369,7 +400,10 @@ function specialLabelOn(sp, date) {
 }
 
 // ---------- rendering ----------
-let viewDate = todayKey();
+let viewDate = todayKey();   // the day open in the Calendar tab
+let tab = "home";
+
+const MOODS = ["😊", "🥰", "😎", "🥳", "😌", "😐", "😴", "🤒", "😢", "😤", "🤯", "🍕"];
 
 function countFor(s, date, person, taskId) {
   return ((s.checks[date] || {})[person] || {})[taskId] || 0;
@@ -389,25 +423,115 @@ function dayProgress(s, date, person) {
   if (!ts.length) return 0;
   return ts.reduce((a, t) => a + Math.min(1, countFor(s, date, person, t.id) / t.target), 0) / ts.length;
 }
+// Days in a row (ending today, or yesterday if today isn't finished yet) where both finished everything.
+function duoStreak(s, today) {
+  const done = d => dayProgress(s, d, 0) >= 1 && dayProgress(s, d, 1) >= 1;
+  let d = done(today) ? today : addDays(today, -1);
+  let n = 0;
+  while (n < 3650 && done(d)) { n++; d = addDays(d, -1); }
+  return n;
+}
+const moodOf = (s, date, p) => ((s.moods || {})[date] || {})[p] || null;
+const missOf = (s, date, p) => ((s.miss || {})[date] || {})[p] || 0;
+const me = () => cfg.me ?? 0;
+
+const HEART_PATH = "M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z";
+function heartSvg(cls, id) {
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS ? document.createElementNS(NS, "svg") : h("svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("class", cls);
+  svg.setAttribute("aria-hidden", "true");
+  if (document.createElementNS) {
+    svg.innerHTML = `<defs><linearGradient id="${id}" x1="0" y1="0" x2="1" y2="1">` +
+      `<stop offset="0" stop-color="var(--p0)"/><stop offset="1" stop-color="var(--p1)"/></linearGradient></defs>` +
+      `<path d="${HEART_PATH}" fill="url(#${id})"/>`;
+  }
+  return svg;
+}
 
 function render() {
   if (!state) return;
   const today = todayKey();
   if (viewDate > today) viewDate = today;
 
-  const d = parseKey(viewDate);
-  const pretty = d.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
-  const rel = viewDate === today ? "Today" : viewDate === addDays(today, -1) ? "Yesterday" : "";
-  $("dayName").textContent = rel ? `${rel} · ${pretty}` : pretty;
-  $("todayBtn").hidden = viewDate === today;
-  $("nextDay").disabled = viewDate >= today;
-  $("viewToggle").textContent = cfg.view === "month" ? "Week" : "Month";
+  $("todayLabel").textContent = parseKey(today).toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" });
+  $("tab-home").hidden = tab !== "home";
+  $("tab-cal").hidden = tab !== "cal";
+  document.querySelectorAll && document.querySelectorAll(".tabbar [data-tab]").forEach(b =>
+    b.classList.toggle("active", b.dataset.tab === tab));
 
   const cyc = periodOn() ? cycleInfo(state) : null;
-  renderSpecials(today);
-  renderCalendar(today, cyc);
-  renderExtras(today, cyc);
-  renderBoard();
+  if (tab === "home") {
+    renderHero(today);
+    renderDuoCards(today);
+    renderSpecials(today);
+    renderExtras($("homeExtras"), today, today, cyc);
+    renderBoard($("homeBoard"), today);
+  } else {
+    const pretty = parseKey(viewDate).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
+    const rel = viewDate === today ? "Today" : viewDate === addDays(today, -1) ? "Yesterday" : "";
+    $("dayName").textContent = rel ? `${rel} · ${pretty}` : pretty;
+    $("todayBtn").hidden = viewDate === today;
+    $("nextDay").disabled = viewDate >= today;
+    renderCalendar(today, cyc);
+    renderExtras($("extras"), viewDate, today, cyc);
+    renderBoard($("board"), viewDate);
+  }
+}
+
+function personBadge(p, today) {
+  const pct = dayProgress(state, today, p);
+  const mood = moodOf(state, today, p);
+  return h("div", { class: "hero-person p" + p },
+    h("div", { class: "avatar" }, state.avatars[p],
+      mood ? h("span", { class: "avatar-mood", title: "Mood today" }, mood) : null),
+    h("span", { class: "battery", title: "Today's todos" },
+      h("span", { class: "batt-icon" }, h("span", { class: "batt-fill", style: `--pct:${pct}` })),
+      `${Math.round(pct * 100)}%`),
+    h("span", { class: "hero-name" }, state.people[p]),
+  );
+}
+
+function renderHero(today) {
+  const hero = $("hero");
+  const n = state.together && state.together <= today ? daysBetween(state.together, today) + 1 : null;
+  const streakN = duoStreak(state, today);
+  const center = n
+    ? h("div", { class: "heart-text" }, h("small", {}, "Together for"), h("b", {}, n), h("small", {}, n === 1 ? "DAY" : "DAYS"))
+    : h("div", { class: "heart-text" }, h("small", {}, "Set your"), h("b", { class: "sm" }, "💕"), h("small", {}, "date"));
+  const heart = h("button", { class: "hero-heart", "aria-label": n ? `Together for ${n} days` : "Set the date you got together",
+    onclick: () => { if (!n) openSettings("together"); } }, heartSvg("heart-svg", "hg-hero"), center);
+  const done0 = dayProgress(state, today, 0) >= 1, done1 = dayProgress(state, today, 1) >= 1;
+  const pill = h("div", { class: "hero-pill" },
+    streakN >= 1 ? `🔥 ${streakN}-day duo streak`
+      : done0 && done1 ? "Both done today 🎉"
+      : "Finish today together");
+  hero.replaceChildren(
+    h("span", { class: "spark s1" }, "✦"), h("span", { class: "spark s2" }, "✦"),
+    h("span", { class: "spark s3" }, "✦"), h("span", { class: "spark s4" }, "✦"),
+    heart,
+    h("div", { class: "hero-row" }, personBadge(0, today), pill, personBadge(1, today)),
+  );
+}
+
+function renderDuoCards(today) {
+  const m = me(), other = 1 - m;
+  const myMood = moodOf(state, today, m), theirMood = moodOf(state, today, other);
+  $("moodCard").replaceChildren(
+    h("span", { class: "duo-top" }),
+    h("span", { class: "duo-big" }, myMood || "🥺"),
+    h("strong", {}, myMood ? "Your mood" : "Sync mood"),
+    h("span", { class: "muted small" }, theirMood ? `${state.people[other]}: ${theirMood}` : `${state.people[other]} hasn't set one`),
+  );
+  const sent = missOf(state, today, m), got = missOf(state, today, other);
+  $("missCard").replaceChildren(
+    h("span", { class: "duo-top" }),
+    heartSvg("duo-heart", "hg-miss"),
+    h("strong", {}, "Thinking of you"),
+    h("span", { class: "muted small" },
+      got ? `${state.people[other]} sent ${got} 💗 today` : sent ? `You sent ${sent} today` : "Tap to send a 💗"),
+  );
 }
 
 function renderSpecials(today) {
@@ -440,6 +564,8 @@ function dayCell(k, today, cyc, outside) {
     return h("span", { class: "dot p" + p, style: `--pct:${pct}` });
   });
   const sp = specialsOn(state, k)[0];
+  const isTogether = state.together && state.together < k && occurrenceIn({ date: state.together }, d.getFullYear()) === k;
+  const mark = isTogether ? "💕" : sp ? sp.emoji : null;
   return h("button", {
     class: cls,
     disabled: future,
@@ -448,68 +574,64 @@ function dayCell(k, today, cyc, outside) {
   },
     h("span", { class: "wn" }, d.getDate()),
     h("span", { class: "dots" }, dots),
-    sp ? h("span", { class: "mark" }, sp.emoji) : null,
+    mark ? h("span", { class: "mark" }, mark) : null,
   );
 }
 
 function renderCalendar(today, cyc) {
-  const box = $("week");
   const d = parseKey(viewDate);
-  const heads = ["M", "T", "W", "T", "F", "S", "S"].map(x => h("span", { class: "wd" }, x));
+  const y = d.getFullYear(), m = d.getMonth();
+  const first = dateKey(new Date(y, m, 1));
+  const nextFirst = dateKey(new Date(y, m + 1, 1));
+  const start = addDays(first, -((new Date(y, m, 1).getDay() + 6) % 7));
   const cells = [];
-  let head = null;
-
-  if (cfg.view === "month") {
-    const y = d.getFullYear(), m = d.getMonth();
-    const first = dateKey(new Date(y, m, 1));
-    const nextFirst = dateKey(new Date(y, m + 1, 1));
-    const start = addDays(first, -((new Date(y, m, 1).getDay() + 6) % 7));
-    for (let k = start; k < nextFirst || cells.length % 7; k = addDays(k, 1)) {
-      cells.push(dayCell(k, today, cyc, k < first || k >= nextFirst));
-    }
-    head = h("div", { class: "month-head" },
-      h("button", { class: "icon-btn sm", "aria-label": "Previous month",
-        onclick: () => { viewDate = dateKey(new Date(y, m - 1, 1)); render(); } }, "‹"),
-      h("strong", {}, d.toLocaleDateString(undefined, { month: "long", year: "numeric" })),
-      h("button", { class: "icon-btn sm", "aria-label": "Next month", disabled: nextFirst > today,
-        onclick: () => { viewDate = minKey(nextFirst, today); render(); } }, "›"),
-    );
-  } else {
-    const monday = addDays(viewDate, -((d.getDay() + 6) % 7));
-    for (let i = 0; i < 7; i++) cells.push(dayCell(addDays(monday, i), today, cyc, false));
+  for (let k = start; k < nextFirst || cells.length % 7; k = addDays(k, 1)) {
+    cells.push(dayCell(k, today, cyc, k < first || k >= nextFirst));
   }
-
-  const legend = cyc && cfg.view === "month"
-    ? h("div", { class: "legend" },
-        h("span", {}, h("i", { class: "sw period" }), "Period"),
-        h("span", {}, h("i", { class: "sw predicted" }), "Predicted"),
-        h("span", {}, h("i", { class: "sw fertile" }), "Fertile"))
-    : null;
-
-  box.className = "cal " + cfg.view;
-  box.replaceChildren(...[head, h("div", { class: "cal-grid" }, heads, cells), legend].filter(Boolean));
+  const heads = ["M", "T", "W", "T", "F", "S", "S"].map(x => h("span", { class: "wd" }, x));
+  const head = h("div", { class: "month-head" },
+    h("button", { class: "icon-btn sm", "aria-label": "Previous month",
+      onclick: () => { viewDate = dateKey(new Date(y, m - 1, 1)); render(); } }, "‹"),
+    h("strong", {}, d.toLocaleDateString(undefined, { month: "long", year: "numeric" })),
+    h("button", { class: "icon-btn sm", "aria-label": "Next month", disabled: nextFirst > today,
+      onclick: () => { viewDate = minKey(nextFirst, today); render(); } }, "›"),
+  );
+  const legend = h("div", { class: "legend" },
+    h("span", {}, h("i", { class: "sw p0" }), state.people[0]),
+    h("span", {}, h("i", { class: "sw p1" }), state.people[1]),
+    cyc ? [
+      h("span", {}, h("i", { class: "sw period" }), "Period"),
+      h("span", {}, h("i", { class: "sw predicted" }), "Predicted"),
+      h("span", {}, h("i", { class: "sw fertile" }), "Fertile"),
+    ] : null);
+  $("week").replaceChildren(head, h("div", { class: "cal-grid" }, heads, cells), legend);
 }
 
-function renderExtras(today, cyc) {
-  const parts = specialsOn(state, viewDate).map(sp =>
+function renderExtras(box, date, today, cyc) {
+  const parts = specialsOn(state, date).map(sp =>
     h("div", { class: "extra-line" }, h("span", { class: "chip-emoji" }, sp.emoji),
-      h("strong", {}, sp.name), " ", h("span", { class: "muted" }, specialLabelOn(sp, viewDate))));
-  if (cyc) parts.push(periodPanel(today, cyc));
-  $("extras").replaceChildren(...parts);
-  $("extras").hidden = !parts.length;
+      h("strong", {}, sp.name), " ", h("span", { class: "muted" }, specialLabelOn(sp, date))));
+  if (state.together && state.together < date && occurrenceIn({ date: state.together }, parseKey(date).getFullYear()) === date) {
+    const yrs = parseKey(date).getFullYear() - parseKey(state.together).getFullYear();
+    parts.unshift(h("div", { class: "extra-line" }, h("span", { class: "chip-emoji" }, "💕"),
+      h("strong", {}, `${ordinal(yrs)} anniversary`), " ", h("span", { class: "muted" }, `day ${daysBetween(state.together, date) + 1}`)));
+  }
+  if (cyc) parts.push(periodPanel(date, today, cyc));
+  box.replaceChildren(...parts);
+  box.hidden = !parts.length;
 }
 
-function periodPanel(today, cyc) {
+function periodPanel(date, today, cyc) {
   const who = state.people[state.periodPerson];
   const lines = [];
-  const current = cyc.actual.has(viewDate) ? periodAt(state, viewDate) : null;
-  const latest = cyc.periods.filter(p => p.start <= viewDate).pop();
+  const current = cyc.actual.has(date) ? periodAt(state, date) : null;
+  const latest = cyc.periods.filter(p => p.start <= date).pop();
 
-  if (current) lines.push(`Period day ${daysBetween(current.start, viewDate) + 1}`);
-  else if (latest) lines.push(`Cycle day ${daysBetween(latest.start, viewDate) + 1}`);
-  if (cyc.ovulation.has(viewDate)) lines.push("🥚 Likely ovulation");
-  else if (cyc.fertile.has(viewDate)) lines.push("🌱 Fertile window");
-  if (viewDate === today && latest) {
+  if (current) lines.push(`Period day ${daysBetween(current.start, date) + 1}`);
+  else if (latest) lines.push(`Cycle day ${daysBetween(latest.start, date) + 1}`);
+  if (cyc.ovulation.has(date)) lines.push("🥚 Likely ovulation");
+  else if (cyc.fertile.has(date)) lines.push("🌱 Fertile window");
+  if (date === today && latest) {
     if (cyc.late) lines.push(`Period ${cyc.late} day${cyc.late === 1 ? "" : "s"} late`);
     else if (cyc.next && !current) {
       const n = daysBetween(today, cyc.next);
@@ -521,16 +643,16 @@ function periodPanel(today, cyc) {
 
   const btns = [];
   if (current) {
-    if (current.end !== viewDate)
-      btns.push(h("button", { class: "pill", onclick: () => opPeriodEnd(viewDate) }, "Period ended"));
+    if (current.end !== date)
+      btns.push(h("button", { class: "pill", onclick: () => opPeriodEnd(date) }, "Period ended"));
     btns.push(h("button", { class: "pill ghost", onclick: () => {
       if (confirm(`Remove the period that started ${fmtDay(current.start)}?`)) opPeriodRemove(current.start);
     } }, "Remove period"));
   } else {
-    btns.push(h("button", { class: "pill rose", onclick: () => opPeriodStart(viewDate) }, "🩸 Period started"));
-    const open = periodToEnd(state, viewDate);
+    btns.push(h("button", { class: "pill rose", onclick: () => opPeriodStart(date) }, "🩸 Period started"));
+    const open = periodToEnd(state, date);
     if (open && !open.end) // forgot to end it within MAX_PERIOD days
-      btns.push(h("button", { class: "pill", onclick: () => opPeriodEnd(viewDate) }, "Period ended"));
+      btns.push(h("button", { class: "pill", onclick: () => opPeriodEnd(date) }, "Period ended"));
   }
 
   return h("div", { class: "period-panel" },
@@ -541,34 +663,34 @@ function periodPanel(today, cyc) {
   );
 }
 
-function renderBoard() {
-  const board = $("board");
+function renderBoard(board, date) {
   board.replaceChildren();
-  const me = cfg.me ?? 0;
-  for (const p of [me, 1 - me]) {
+  const m = me();
+  for (const p of [m, 1 - m]) {
     const ts = tasksFor(state, p);
-    const doneCount = ts.filter(t => countFor(state, viewDate, p, t.id) >= t.target).length;
+    const doneCount = ts.filter(t => countFor(state, date, p, t.id) >= t.target).length;
     const allDone = ts.length && doneCount === ts.length;
     const card = h("section", { class: "card p" + p + (allDone ? " all-done" : "") },
       h("header", {},
-        h("h2", {}, state.people[p], p === me ? h("span", { class: "you" }, "you") : null),
+        h("h2", {}, h("span", { class: "card-avatar" }, state.avatars[p]), state.people[p],
+          p === m ? h("span", { class: "you" }, "you") : null),
         h("span", { class: "score" }, allDone ? "All done 🎉" : `${doneCount}/${ts.length}`),
       ),
-      h("ul", { class: "tasks" }, ts.map(t => taskRow(p, t))),
+      h("ul", { class: "tasks" }, ts.map(t => taskRow(p, t, date))),
       ts.length ? null : h("p", { class: "hint" }, "No todos yet. Add some in settings."),
     );
     board.append(card);
   }
 }
 
-function taskRow(p, t) {
-  const n = countFor(state, viewDate, p, t.id);
+function taskRow(p, t, date) {
+  const n = countFor(state, date, p, t.id);
   const done = n >= t.target;
-  const s = streak(state, p, t, viewDate);
+  const s = streak(state, p, t, date);
   const multi = t.target > 1;
   const tap = () => {
-    if (!multi) opCheck(viewDate, p, t.id, done ? -1 : 1);
-    else if (!done) opCheck(viewDate, p, t.id, 1);
+    if (!multi) opCheck(date, p, t.id, done ? -1 : 1);
+    else if (!done) opCheck(date, p, t.id, 1);
     else setStatus("Already maxed. Use − to undo.");
   };
   return h("li", { class: "task" + (done ? " done" : "") },
@@ -582,9 +704,26 @@ function taskRow(p, t) {
       multi ? h("span", { class: "bar", style: `--pct:${n / t.target}` }) : null,
     ),
     multi && n > 0
-      ? h("button", { class: "minus", "aria-label": `Undo one ${t.name}`, onclick: () => opCheck(viewDate, p, t.id, -1) }, "−")
+      ? h("button", { class: "minus", "aria-label": `Undo one ${t.name}`, onclick: () => opCheck(date, p, t.id, -1) }, "−")
       : null,
   );
+}
+
+function openMoodPicker() {
+  const today = todayKey(), m = me(), cur = moodOf(state, today, m);
+  $("moodChoices").replaceChildren(...MOODS.map(e =>
+    h("button", { class: "mood-btn" + (e === cur ? " sel" : ""), value: e, "aria-label": e,
+      onclick: () => opMood(today, m, e === cur ? null : e) }, e)));
+  $("moodDialog").showModal();
+}
+
+let toastTimer;
+function toast(msg) {
+  const el = $("toast");
+  el.textContent = msg;
+  el.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove("show"), 3500);
 }
 
 // ---------- settings ----------
@@ -597,6 +736,9 @@ const parseOwner = v => (v === "both" ? "both" : Number(v));
 function renderSettings() {
   $("name0").value = state.people[0];
   $("name1").value = state.people[1];
+  $("avatar0").value = state.avatars[0];
+  $("avatar1").value = state.avatars[1];
+  $("together").value = state.together || "";
   $("meName").textContent = state.people[cfg.me ?? 0];
   $("repoName").textContent = cfg.repo;
   $("newOwner").replaceChildren(...ownerOptions("both"));
@@ -666,8 +808,18 @@ function moveTask(id, dir) {
 }
 
 function wireSettings() {
-  $("settingsBtn").onclick = () => { renderSettings(); $("settingsDialog").showModal(); };
   $("settingsDialog").addEventListener("close", render);
+  [0, 1].forEach(p => {
+    $("avatar" + p).onchange = e => {
+      const a = e.target.value.trim().slice(0, 8);
+      if (!a) return;
+      doOp(s => { s.avatars[p] = a; }, `${state.people[p]}: avatar ${a}`);
+    };
+  });
+  $("together").onchange = e => {
+    const v = e.target.value || null;
+    doOp(s => { s.together = v; }, v ? `Together since ${v}` : "Clear together date");
+  };
   [0, 1].forEach(p => {
     $("name" + p).onchange = e => {
       const name = e.target.value.trim().slice(0, 20);
@@ -719,6 +871,13 @@ function wireSettings() {
   };
 }
 
+function openSettings(focusId) {
+  if (!state) return;
+  renderSettings();
+  $("settingsDialog").showModal();
+  if (focusId) $(focusId).focus();
+}
+
 // ---------- first-run dialogs ----------
 function askWho() {
   const box = $("whoChoices");
@@ -765,7 +924,22 @@ async function start() {
 $("prevDay").onclick = () => { viewDate = addDays(viewDate, -1); render(); };
 $("nextDay").onclick = () => { viewDate = addDays(viewDate, 1); render(); };
 $("todayBtn").onclick = () => { viewDate = todayKey(); render(); };
-$("viewToggle").onclick = () => { cfg.view = cfg.view === "month" ? "week" : "month"; render(); };
+document.querySelectorAll(".tabbar [data-tab]").forEach(b => {
+  b.onclick = () => {
+    if (b.dataset.tab === "settings") return openSettings();
+    tab = b.dataset.tab;
+    if (tab === "cal") viewDate = todayKey();
+    render();
+    window.scrollTo && window.scrollTo(0, 0);
+  };
+});
+$("moodCard").onclick = () => openMoodPicker();
+$("missCard").onclick = e => {
+  opMiss(todayKey(), me());
+  const c = $("missCard");
+  c.classList.remove("pop"); void c.offsetWidth; c.classList.add("pop");
+  setStatus(`Sent 💗 to ${state.people[1 - me()]}`);
+};
 wireSettings();
 
 setInterval(poll, POLL_MS);

@@ -3,40 +3,61 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#f6f1ea">
+  <meta name="theme-color" content="#fbf4e8">
   <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Punch In">
   <title>Punch In</title>
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>👊</text></svg>">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🐶</text></svg>">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <header class="top">
     <h1>Punch In</h1>
-    <div class="top-btns">
-      <button id="viewToggle" class="pill" aria-label="Switch calendar view">Month</button>
-      <button id="settingsBtn" class="icon-btn" aria-label="Settings">⚙︎</button>
-    </div>
+    <span id="todayLabel" class="muted"></span>
   </header>
 
-  <section id="specials" class="specials" aria-label="Special dates" hidden></section>
+  <!-- Home: today -->
+  <div id="tab-home" class="tab">
+    <section id="hero" class="hero"></section>
 
-  <nav class="day-nav">
-    <button id="prevDay" class="icon-btn" aria-label="Previous day">‹</button>
-    <div class="day-label">
-      <div id="dayName"></div>
-      <button id="todayBtn" class="link-btn" hidden>back to today</button>
+    <div class="duo-cards">
+      <button id="moodCard" class="duo-card teal" aria-label="Set your mood today"></button>
+      <button id="missCard" class="duo-card orange" aria-label="Send a heart"></button>
     </div>
-    <button id="nextDay" class="icon-btn" aria-label="Next day">›</button>
-  </nav>
 
-  <section id="week" class="cal" aria-label="Calendar"></section>
+    <section id="specials" class="specials" aria-label="Special dates" hidden></section>
+    <section id="homeExtras" class="extras" hidden></section>
 
-  <section id="extras" class="extras" hidden></section>
+    <h2 class="section-title">Today's punch-ins</h2>
+    <main id="homeBoard" class="board"></main>
+  </div>
 
-  <main id="board" class="board"></main>
+  <!-- Calendar: any past day -->
+  <div id="tab-cal" class="tab" hidden>
+    <section id="week" class="cal" aria-label="Calendar"></section>
+
+    <nav class="day-nav">
+      <button id="prevDay" class="icon-btn" aria-label="Previous day">‹</button>
+      <div class="day-label">
+        <div id="dayName"></div>
+        <button id="todayBtn" class="link-btn" hidden>back to today</button>
+      </div>
+      <button id="nextDay" class="icon-btn" aria-label="Next day">›</button>
+    </nav>
+
+    <section id="extras" class="extras" hidden></section>
+    <main id="board" class="board"></main>
+  </div>
 
   <p id="status" class="status" role="status"></p>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <nav class="tabbar" aria-label="Sections">
+    <button data-tab="home" class="active"><span class="tab-ico">🏠</span>Home</button>
+    <button data-tab="cal"><span class="tab-ico">📅</span>Calendar</button>
+    <button data-tab="settings"><span class="tab-ico">⚙️</span>Settings</button>
+  </nav>
 
   <!-- First run: connect to the GitHub data repo -->
   <dialog id="setupDialog">
@@ -66,17 +87,35 @@
     </form>
   </dialog>
 
+  <!-- Mood picker -->
+  <dialog id="moodDialog">
+    <form method="dialog">
+      <h2>How are you feeling?</h2>
+      <div id="moodChoices" class="mood-grid"></div>
+      <div class="dialog-actions"><button value="close" class="pill ghost">Cancel</button></div>
+    </form>
+  </dialog>
+
   <!-- Settings -->
   <dialog id="settingsDialog">
     <form method="dialog" class="settings">
       <h2>Settings</h2>
 
-      <h3>Names</h3>
+      <h3>The two of you</h3>
       <div class="names">
-        <input id="name0" maxlength="20" aria-label="Person 1 name">
-        <input id="name1" maxlength="20" aria-label="Person 2 name">
+        <div class="name-row">
+          <input id="avatar0" class="emoji-input" maxlength="8" aria-label="Person 1 avatar">
+          <input id="name0" maxlength="20" aria-label="Person 1 name">
+        </div>
+        <div class="name-row">
+          <input id="avatar1" class="emoji-input" maxlength="8" aria-label="Person 2 avatar">
+          <input id="name1" maxlength="20" aria-label="Person 2 name">
+        </div>
       </div>
       <p class="hint">This phone is <strong id="meName"></strong>. <button type="button" id="switchMe" class="link-btn">switch</button></p>
+      <div class="add-row">
+        <label>💕 Together since <input id="together" type="date"></label>
+      </div>
 
       <h3>Todos</h3>
       <ul id="taskList" class="task-list"></ul>
@@ -95,8 +134,8 @@
       <h3>Special dates</h3>
       <ul id="specialList" class="task-list"></ul>
       <div class="add-row">
-        <input id="spEmoji" class="emoji-input" maxlength="8" placeholder="💕" aria-label="Emoji">
-        <input id="spName" maxlength="40" placeholder="e.g. Together, Her birthday" aria-label="Name">
+        <input id="spEmoji" class="emoji-input" maxlength="8" placeholder="🎂" aria-label="Emoji">
+        <input id="spName" maxlength="40" placeholder="e.g. Her birthday, Trip to Tokyo" aria-label="Name">
       </div>
       <div class="add-row">
         <input id="spDate" type="date" aria-label="Date">
