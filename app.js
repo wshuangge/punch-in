@@ -606,22 +606,9 @@ function dayCell(k, today, cyc, outside) {
     else if (cyc.ovulation.has(k)) cls += " fertile ovulation";
     else if (cyc.fertile.has(k)) cls += " fertile";
   }
-  // One tiny row per person: emojis of what they did (faded if only partly done),
-  // or just their animal when they finished everything that day.
-  const rows = future ? [] : [0, 1].map(p => {
-    const ts = tasksFor(state, p);
-    const did = ts.map(t => ({ t, n: countFor(state, k, p, t.id) })).filter(x => x.n > 0);
-    let kids = [];
-    if (ts.length && did.length === ts.length && did.every(x => x.n >= x.t.target)) {
-      kids = [h("span", { class: "stamp" }, state.avatars[p])];
-    } else if (did.length) {
-      const fit = did.length > 3 ? 2 : 3;
-      kids = did.slice(0, fit).map(x => h("span", { class: x.n >= x.t.target ? "" : "partial" }, x.t.emoji,
-        x.t.repeat && x.n > 1 ? h("sub", { class: "times" }, x.n) : null));
-      if (did.length > fit) kids.push(h("span", { class: "more" }, "+" + (did.length - fit)));
-    }
-    return h("span", { class: "cal-row p" + p + (kids.length ? "" : " empty") }, kids);
-  });
+  // One pie: right half is person 2, left half person 1, a slice per todo,
+  // filled with that emoji's color once it's done.
+  const pies = future ? [] : [duoPie(k)];
   const sp = specialsOn(state, k)[0];
   const isTogether = state.together && state.together < k && occurrenceIn({ date: state.together }, d.getFullYear()) === k;
   const mark = isTogether ? "💕" : sp ? sp.emoji : null;
@@ -632,9 +619,66 @@ function dayCell(k, today, cyc, outside) {
     "aria-label": d.toDateString() + (sp ? `, ${sp.name}` : ""),
   },
     h("span", { class: "wn" }, d.getDate()),
-    h("span", { class: "cal-rows" }, rows),
+    h("span", { class: "pies" }, pies),
     mark ? h("span", { class: "mark" }, mark) : null,
   );
+}
+
+// ---------- todo colors (for the calendar pies) ----------
+const EMOJI_COLORS = {
+  "💪": "#f5a23a", "🏋️": "#8a8f98", "🥬": "#5cbf5c", "🥦": "#4fa84f", "🍌": "#ffd43b", "🍎": "#ef5350",
+  "💧": "#4fb3f6", "💩": "#9a643c", "😴": "#8e8cd8", "📚": "#5b8def", "🧘": "#b48be0", "🚶": "#7cc4a0",
+  "🏃": "#ff8a65", "🦷": "#9fd8f0", "💊": "#f06292", "🥛": "#d9e6f2", "🍵": "#8bc34a", "☀️": "#ffc107",
+};
+const colorCache = {};
+// Average color of the emoji as drawn, for emojis not in the list above.
+function sampleEmojiColor(e) {
+  try {
+    const c = document.createElement("canvas");
+    c.width = c.height = 24;
+    const g = c.getContext("2d", { willReadFrequently: true });
+    g.font = "20px sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
+    g.fillText(e, 12, 13);
+    const d = g.getImageData(0, 0, 24, 24).data;
+    let r = 0, gr = 0, b = 0, w = 0;
+    for (let i = 0; i < d.length; i += 4) {
+      const a = d[i + 3] / 255, lum = (d[i] + d[i + 1] + d[i + 2]) / 3;
+      if (a < 0.5 || lum < 40 || lum > 235) continue; // skip outlines and highlights
+      r += d[i]; gr += d[i + 1]; b += d[i + 2]; w++;
+    }
+    return w ? `rgb(${Math.round(r / w)},${Math.round(gr / w)},${Math.round(b / w)})` : null;
+  } catch (_) { return null; }
+}
+function taskColor(t) {
+  if (t.color) return t.color;
+  if (!(t.emoji in colorCache)) {
+    const hue = [...t.emoji].reduce((a, ch) => a + ch.codePointAt(0), 0) % 360;
+    colorCache[t.emoji] = EMOJI_COLORS[t.emoji] || sampleEmojiColor(t.emoji) || `hsl(${hue} 70% 62%)`;
+  }
+  return colorCache[t.emoji];
+}
+
+// Slices for one person across half the pie (from..from+180deg).
+function halfStops(p, k, from) {
+  const ts = tasksFor(state, p);
+  if (!ts.length) return { stops: [`var(--pie-off) ${from}deg ${from + 180}deg`], done: [] , all: false };
+  const seg = 180 / ts.length, gap = 5;
+  const done = ts.filter(t => countFor(state, k, p, t.id) >= t.target);
+  const stops = ts.map((t, i) => {
+    const a = from + i * seg, b = from + (i + 1) * seg;
+    const c = done.includes(t) ? taskColor(t) : "var(--pie-off)";
+    return `${c} ${a}deg ${b - gap}deg, var(--card) ${b - gap}deg ${b}deg`;
+  });
+  return { stops, done, all: done.length === ts.length };
+}
+
+function duoPie(k) {
+  const r = halfStops(1, k, 0), l = halfStops(0, k, 180); // clockwise from 12 o'clock: right half first
+  const label = p => `${state.people[p]}: ${(p ? r : l).done.map(t => t.emoji).join("") || "nothing yet"}`;
+  return h("span", {
+    class: "duo-pie" + (l.all ? " full0" : "") + (r.all ? " full1" : "") + (!l.done.length && !r.done.length ? " empty" : ""),
+    title: `${label(0)} · ${label(1)}`,
+  }, h("span", { class: "duo-pie-in", style: `background: conic-gradient(${r.stops.concat(l.stops).join(", ")})` }));
 }
 
 function renderCalendar(today, cyc) {
@@ -656,14 +700,17 @@ function renderCalendar(today, cyc) {
       onclick: () => { viewDate = minKey(nextFirst, today); render(); } }, "›"),
   );
   const legend = h("div", { class: "legend" },
-    h("span", {}, h("i", { class: "sw p0" }), `${state.people[0]} (top)`),
-    h("span", {}, h("i", { class: "sw p1" }), `${state.people[1]} (bottom)`),
+    h("span", {}, h("i", { class: "sw p0" }), `${state.people[0]} (left half)`),
+    h("span", {}, h("i", { class: "sw p1" }), `${state.people[1]} (right half)`),
     cyc ? [
       h("span", {}, h("i", { class: "sw period" }), "Period"),
       h("span", {}, h("i", { class: "sw predicted" }), "Predicted"),
       h("span", {}, h("i", { class: "sw fertile" }), "Fertile"),
     ] : null);
-  $("week").replaceChildren(head, h("div", { class: "cal-grid" }, heads, cells), legend);
+  const seen = new Set();
+  const todoKey = h("div", { class: "legend todo-key" }, state.tasks.filter(t => !seen.has(t.emoji) && seen.add(t.emoji))
+    .map(t => h("span", {}, h("i", { class: "sw", style: `background:${taskColor(t)}` }), t.emoji)));
+  $("week").replaceChildren(head, h("div", { class: "cal-grid" }, heads, cells), todoKey, legend);
 }
 
 function renderExtras(box, date, today, cyc) {

@@ -18,6 +18,7 @@
   --radius: 24px;
   --shadow: 0 6px 18px rgba(214, 120, 90, .12);
   --dot: #fde1d0;
+  --pie-off: #f3e6dc;
   color-scheme: light;
 }
 
@@ -424,3 +425,28 @@ dialog.signin { text-align: center; width: min(380px, calc(100vw - 32px)); paddi
 .count.tally { color: var(--c); font-size: 1.05rem; }
 .check.plus { color: var(--muted); font-size: 1.1rem; font-weight: 600; }
 .cal-row .times { font-size: 7px; font-weight: 700; color: var(--ink); vertical-align: baseline; margin-left: -1px; }
+
+/* calendar: one pie per person, a slice per todo in that emoji's color */
+.pies { display: flex; gap: 3px; justify-content: center; margin-top: 2px; }
+.pie {
+  width: 17px; height: 17px; border-radius: 50%;
+  box-shadow: 0 0 0 1.5px var(--card), 0 0 0 3px var(--c);
+}
+.pie.p0 { --c: var(--p0); }
+.pie.p1 { --c: var(--p1); }
+.pie.empty { opacity: .45; }
+.pie.none { background: var(--pie-off); opacity: .3; }
+.pie.full { box-shadow: 0 0 0 1.5px var(--card), 0 0 0 3px var(--c), 0 0 6px 1px var(--c); }
+.todo-key { gap: 10px; margin-top: 8px; }
+.todo-key .sw { border-radius: 50%; }
+
+/* one pie per day: left half person 1, right half person 2 */
+.duo-pie {
+  width: 30px; height: 30px; border-radius: 50%; padding: 2.5px; display: block;
+  background: conic-gradient(var(--p1) 0 180deg, var(--p0) 180deg 360deg); /* rims */
+}
+.duo-pie-in { display: block; width: 100%; height: 100%; border-radius: 50%; box-shadow: 0 0 0 1.5px var(--card) inset; }
+.duo-pie.empty { opacity: .4; }
+.duo-pie.full0.full1 { box-shadow: 0 0 7px 1px var(--p1); }
+.duo-pie-in { position: relative; }
+.duo-pie-in::after { content: ""; position: absolute; left: 50%; top: -1px; bottom: -1px; width: 2px; margin-left: -1px; background: var(--card); }
