@@ -1,42 +1,24 @@
 :root {
-  --bg: #fbf4e8;
-  --bg2: #fff9f0;
-  --card: #fffdf8;
-  --ink: #3a2e26;
-  --muted: #9a8b7c;
-  --line: #efe4d3;
-  --p0: #f3a23c;        /* person 1: warm orange */
-  --p0-soft: #fff0d9;
-  --p1: #35b3a7;        /* person 2: teal */
-  --p1-soft: #dcf3f0;
-  --rose: #e2577f;
-  --rose-soft: #fbdde6;
-  --green: #4fa864;
-  --green-soft: #dff2e2;
-  --radius: 22px;
-  --shadow: 0 6px 18px rgba(140, 100, 50, .09);
-  --dot: #f2e2c9;
-  color-scheme: light dark;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #1e1a16;
-    --bg2: #262019;
-    --card: #2a241e;
-    --ink: #f6ecdf;
-    --muted: #a8998a;
-    --line: #3c342b;
-    --p0: #f6b05a;
-    --p0-soft: #4a3518;
-    --p1: #4fc4b8;
-    --p1-soft: #173d39;
-    --rose: #ef7598;
-    --rose-soft: #4d2532;
-    --green: #6cc17e;
-    --green-soft: #213a27;
-    --shadow: 0 6px 18px rgba(0, 0, 0, .3);
-    --dot: #2b241d;
-  }
+  /* Always the warm, pastel look, even when the phone is in dark mode. */
+  --bg: #fff3e9;        /* peachy cream */
+  --bg2: #fff9f3;
+  --card: #fffdfa;
+  --ink: #5b3a2e;       /* warm cocoa */
+  --muted: #b3907f;
+  --line: #f7e0d2;
+  --p0: #ff9f5a;        /* person 1 (🐶): peach-orange */
+  --p0-soft: #ffe8d6;
+  --p1: #ff7ea5;        /* person 2 (🐷): bubblegum pink */
+  --p1-soft: #ffe2eb;
+  --butter: #ffd166;
+  --rose: #ef5a6f;      /* period: a redder pink so it doesn't blend with 🐷 */
+  --rose-soft: #ffd5d9;
+  --green: #5cbf7e;
+  --green-soft: #e0f5e6;
+  --radius: 24px;
+  --shadow: 0 6px 18px rgba(214, 120, 90, .12);
+  --dot: #fde1d0;
+  color-scheme: light;
 }
 
 * { box-sizing: border-box; }
@@ -61,7 +43,7 @@ code { font-size: .9em; background: var(--line); padding: 1px 5px; border-radius
 .error { color: #c0392b; }
 
 .top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 4px 4px 10px; }
-.top h1 { font-size: 1.6rem; margin: 0; font-weight: 700; color: var(--p0); text-shadow: 2px 2px 0 var(--p1-soft); }
+.top h1 { font-size: 1.6rem; margin: 0; font-weight: 700; color: var(--p1); text-shadow: 2px 2px 0 var(--p0-soft); }
 .top .muted { font-size: .9rem; }
 
 /* ---------- hero: the two of you + the big heart ---------- */
@@ -74,7 +56,7 @@ code { font-size: .9em; background: var(--line); padding: 1px 5px; border-radius
   padding: 18px 12px 16px;
   text-align: center;
 }
-.spark { position: absolute; color: var(--p1); opacity: .6; font-size: .9rem; animation: twinkle 2.4s ease-in-out infinite; }
+.spark { position: absolute; color: var(--butter); opacity: .6; font-size: .9rem; animation: twinkle 2.4s ease-in-out infinite; }
 .spark.s2 { animation-delay: -.6s; } .spark.s3 { animation-delay: -1.2s; } .spark.s4 { animation-delay: -1.8s; }
 @keyframes twinkle { 0%, 100% { transform: scale(.7) rotate(0); opacity: .35; } 50% { transform: scale(1.25) rotate(20deg); opacity: .9; } }
 .spark.s1 { top: 12px; left: 16px; }
@@ -342,7 +324,7 @@ dialog {
   background: var(--card); color: var(--ink);
   width: min(520px, calc(100vw - 24px)); max-height: calc(100vh - 40px); padding: 20px;
 }
-dialog::backdrop { background: rgba(40, 25, 10, .4); }
+dialog::backdrop { background: rgba(120, 60, 50, .35); }
 dialog h2 { margin-top: 0; }
 dialog h3 { margin: 22px 0 8px; font-size: .78rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
 dialog input, dialog select {

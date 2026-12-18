@@ -403,7 +403,7 @@ function specialLabelOn(sp, date) {
 }
 
 // ---------- mascots (original sticker-style art) ----------
-const INK = "#3a2e26";
+const INK = "#5b3a2e";
 const MASCOTS = { "🐶": "dog", "🐷": "pig" };
 
 // expr: "sleepy" (nothing done yet), "normal", "happy" (all done)
