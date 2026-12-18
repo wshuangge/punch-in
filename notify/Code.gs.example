@@ -6,6 +6,10 @@
  * caller's sign-in (the Firebase ID token the app sends along). It always
  * emails the OTHER person: one's ticks go to two, two's ticks go to one.
  *
+ * Permissions: only "send email as you" and "connect to an external service"
+ * (to ask Google who signed in). Pin them with appsscript.json (next to this
+ * file) so the script can never ask for more.
+ *
  * Setup: script.google.com → New project → paste this file → fill in PEOPLE →
  * Deploy → New deployment → Web app (Execute as: Me, Who has access: Anyone)
  * → put the web app URL in firebase-config.js as PUNCHIN_NOTIFY_URL.
@@ -104,15 +108,16 @@ function doPost(e) {
     `<div style="text-align:center;margin:18px 0 6px"><a href="${APP_URL}" style="background:${P0};color:#fff;text-decoration:none;` +
       `font-weight:700;padding:12px 24px;border-radius:999px;display:inline-block">打开 ${APP_NAME} 🐾</a></div>` +
     `</div></div>`;
-  GmailApp.sendEmail(to, subject, text, { name: APP_NAME + " 🐾", htmlBody: html });
+  // MailApp can only SEND mail (it can't read, search or delete anything).
+  MailApp.sendEmail(to, subject, text, { name: APP_NAME + " 🐾", htmlBody: html });
   return reply("sent");
 }
 
 function doGet() { return reply(APP_NAME + " 邮件助手运行中。"); }
 function reply(s) { return ContentService.createTextOutput(s); }
 
-// Run this once from the editor (▶ Run) to grant Gmail access and send yourself a test.
+// Run this once from the editor (▶ Run) to grant send-only access and send yourself a test.
 function testEmail() {
-  GmailApp.sendEmail(Session.getActiveUser().getEmail(), "✨ " + APP_NAME + " 测试邮件",
+  MailApp.sendEmail(Object.keys(PEOPLE)[0], "✨ " + APP_NAME + " 测试邮件",
     "收到这封邮件，说明邮件助手可以正常发送啦 🐾", { name: APP_NAME + " 🐾" });
 }
