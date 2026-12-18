@@ -263,7 +263,6 @@ code { font-size: .9em; background: var(--line); padding: 1px 5px; border-radius
   content: ""; position: absolute; top: 4px; right: 6px;
   width: 5px; height: 5px; border-radius: 50%; background: var(--green);
 }
-.mark { position: absolute; top: -3px; left: 1px; font-size: .72rem; }
 .dots { display: flex; gap: 3px; min-height: 8px; }
 .dot {
   width: 8px; height: 8px; border-radius: 50%;
@@ -459,11 +458,13 @@ dialog.signin { text-align: center; width: min(380px, calc(100vw - 32px)); paddi
 .rest-tag { margin-left: 8px; font-size: .72rem; font-weight: 700; color: var(--rose); background: #fff; border-radius: 999px; padding: 1px 7px; }
 
 /* holidays: emoji in the calendar cell's top-right, chips on Home */
-.hmark { position: absolute; top: -3px; right: 0; font-size: .72rem; }
-.cal-day.ovulation .hmark { right: 8px; }
 .chip.holiday { border-color: var(--p0-soft); background: #fffaf0; }
 
 /* future days can be opened to see what's coming */
 .cal-day.future { cursor: pointer; }
 .cal-day.future.sel .wn { color: var(--ink); opacity: 1; }
 .future-note { text-align: center; color: var(--muted); padding: 18px 0 6px; font-weight: 600; }
+
+/* the day's emojis (your dates, holidays): own row inside the box, readable size */
+.cal-day { overflow: hidden; }
+.marks { display: flex; justify-content: center; gap: 1px; font-size: 15px; line-height: 1; margin-top: 1px; }

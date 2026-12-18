@@ -759,8 +759,13 @@ function dayCell(k, today, cyc, outside) {
   },
     h("span", { class: "wn" }, d.getDate()),
     h("span", { class: "pies" }, pies),
-    holidaysOn(k).length ? h("span", { class: "hmark", title: holidaysOn(k).map(x => x.name).join(" · ") }, holidaysOn(k)[0].emoji) : null,
-    mark ? h("span", { class: "mark" }, mark) : null,
+    // Up to two emojis in their own row: your dates first, then a holiday.
+    (() => {
+      const hol = holidaysOn(k)[0];
+      const marks = [mark && { e: mark, t: isTogether ? "Anniversary" : sp.name }, hol && { e: hol.emoji, t: hol.name }].filter(Boolean);
+      return marks.length ? h("span", { class: "marks", title: marks.map(x => x.t).join(" · ") },
+        marks.map(x => h("span", {}, x.e))) : null;
+    })(),
   );
 }
 
