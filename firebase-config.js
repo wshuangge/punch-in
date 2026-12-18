@@ -8,3 +8,7 @@ window.PUNCHIN_FIREBASE = {
   messagingSenderId: "9390613741",
   appId: "1:9390613741:web:d8c33e0611301896b398e4",
 };
+
+// Email helper (Google Apps Script web app, see notify/). It checks the
+// caller's Google sign-in itself, so this URL being public is fine.
+window.PUNCHIN_NOTIFY_URL = "https://script.google.com/macros/s/AKfycby1B1PuWP8Ji-YiVd9zst2_hFkhWRl7RTq53_zOp54djDbqwlyklHqygmh5bu1H5RvNPg/exec";
