@@ -239,7 +239,8 @@ const NOTIFY_QUIET_MS = 20000, NOTIFY_MAX_WAIT_MS = 60000;
 let notifyKeys = new Set(), notifyTimer = null, notifyFirst = 0;
 
 function queueNotify(date, p, taskId) {
-  if (!window.PUNCHIN_NOTIFY_URL || !cfg.notify) return;
+  // Only today's punch-ins: catching up or fixing past days stays quiet.
+  if (!window.PUNCHIN_NOTIFY_URL || !cfg.notify || date !== todayKey()) return;
   notifyKeys.add(`${date}|${p}|${taskId}`);
   if (!notifyFirst) notifyFirst = Date.now();
   clearTimeout(notifyTimer);
