@@ -7,6 +7,12 @@
 
 const FLUSH_DELAY_MS = 400;
 
+const FRUIT_KINDS = ["🍎", "🍐", "🍊", "🍋", "🍌", "🍉", "🍇", "🍓", "🫐", "🍒", "🍑", "🥭", "🍍", "🥥", "🥝", "🍈"];
+const KIND_NAMES = {
+  "🍎": "苹果", "🍐": "梨", "🍊": "橙子", "🍋": "柠檬", "🍌": "香蕉", "🍉": "西瓜", "🍇": "葡萄", "🍓": "草莓",
+  "🫐": "蓝莓", "🍒": "樱桃", "🍑": "桃子", "🥭": "芒果", "🍍": "菠萝", "🥥": "椰子", "🥝": "猕猴桃", "🍈": "哈密瓜",
+};
+
 const DEFAULT_STATE = {
   version: 1,
   people: ["Larry", "Arwen"],
@@ -18,7 +24,8 @@ const DEFAULT_STATE = {
   tasks: [
     { id: "gym", name: "健身", emoji: "💪", target: 1, owner: "both", periodSkip: true }, // 🩸 day counts as done
     { id: "veg", name: "蔬菜", emoji: "🥬", target: 1, owner: "both" },
-    { id: "fruit", name: "水果", emoji: "🍌", target: 1, owner: "both" },
+    // kinds: after ticking, pick which ones (emoji); saved in picks[date][person][taskId]
+    { id: "fruit", name: "水果", emoji: "🍌", target: 1, owner: "both", kinds: [...FRUIT_KINDS] },
     { id: "water", name: "喝水", emoji: "💧", target: 1, owner: "both" },
     // repeat: keeps counting (×1, ×2, …) and is done after the first
     { id: "bathroom", name: "拉便便", emoji: "💩", target: 1, owner: "both", repeat: true },
@@ -32,6 +39,7 @@ const DEFAULT_STATE = {
   specials: [],  // [{ id, name, emoji, date: "YYYY-MM-DD", yearly: bool }]
   moods: {},     // moods[date][person] = emoji
   miss: {},      // miss[date][person] = 💗 sent that day
+  picks: {},     // picks[date][person][taskId] = ["🍎", "🍓"] (which kinds)
 };
 
 // ---------- config (this device only) ----------
@@ -147,6 +155,7 @@ function normalize(d) {
   if (typeof d.together !== "string") d.together = null;
   d.moods = d.moods && typeof d.moods === "object" ? d.moods : {};
   d.miss = d.miss && typeof d.miss === "object" ? d.miss : {};
+  d.picks = d.picks && typeof d.picks === "object" ? d.picks : {};
   return d;
 }
 
@@ -247,14 +256,14 @@ function notifyPayload() {
     const [date, ps, taskId] = key.split("|"), p = Number(ps);
     const t = findTask(state, taskId), n = countFor(state, date, p, taskId);
     if (!t || n <= 0) continue;
-    just.push({ emoji: t.emoji, name: t.name, n: t.repeat ? n : 0,
+    just.push({ emoji: t.emoji, name: pickLabel(date, p, t), n: t.repeat ? n : 0,
       for: p === m ? "" : state.people[p], date: date === today ? "" : fmtDay(date) });
   }
   const ts = tasksFor(state, m);
   const todayList = ts.map(t => {
     const n = countFor(state, today, m, t.id);
     const rest = n < t.target && excused(state, today, m, t);
-    return { emoji: rest ? "🩸" : t.emoji, name: rest ? `${t.name}（生理期休息）` : t.name,
+    return { emoji: rest ? "🩸" : t.emoji, name: rest ? `${t.name}（生理期休息）` : pickLabel(today, m, t),
       done: doneOn(state, today, m, t), n: t.repeat ? n : 0, streak: streak(state, m, t, today) };
   });
   // Days in a row this person finished everything (counting today only once it's finished).
@@ -305,8 +314,29 @@ function opCheck(date, person, taskId, delta) {
     if (n) mine[taskId] = n; else delete mine[taskId];
     if (!Object.keys(mine).length) delete day[person];
     if (!Object.keys(day).length) delete s.checks[date];
+    if (!n) setPicks(s, date, person, taskId, []);
   }, `${state.people[person]}: ${t.emoji} ${t.name} ${verb} (${date})`);
 }
+
+// Which kinds (e.g. 🍎🍓) someone had for a todo that day.
+const picksFor = (s, date, p, taskId) => (((s.picks || {})[date] || {})[p] || {})[taskId] || [];
+function setPicks(s, date, p, taskId, list) {
+  const day = (s.picks[date] ||= {}), mine = (day[p] ||= {});
+  if (list.length) mine[taskId] = list; else delete mine[taskId];
+  if (!Object.keys(mine).length) delete day[p];
+  if (!Object.keys(day).length) delete s.picks[date];
+}
+function opPick(date, p, taskId, kind, on) {
+  doOp(s => {
+    const t = findTask(s, taskId);
+    const cur = picksFor(s, date, p, taskId).filter(k => k !== kind);
+    if (on) cur.push(kind);
+    // keep the task's own order
+    const order = (t && t.kinds) || [];
+    setPicks(s, date, p, taskId, cur.sort((a, b) => order.indexOf(a) - order.indexOf(b)));
+  }, `${state.people[p]}: ${on ? "+" : "−"}${kind} (${date})`);
+}
+const pickLabel = (date, p, t) => { const k = picksFor(state, date, p, t.id); return k.length ? `${t.name}（${k.join("")}）` : t.name; };
 
 function opEditTask(id, changes) {
   doOp(s => { const t = findTask(s, id); if (t) Object.assign(t, changes); }, `Edit todo ${id}`);
@@ -1021,6 +1051,7 @@ function taskRow(p, t, date) {
     if (up) { justTapped = `${date}|${p}|${t.id}`; burst(e.clientX, e.clientY, [t.emoji].concat(sparkFor(p))); }
     opCheck(date, p, t.id, up ? 1 : -1);
     if (up) queueNotify(date, p, t.id);
+    if (up && t.kinds && t.kinds.length) openPicker(date, p, t);
     if (up && !wasAll && dayProgress(state, date, p) >= 1) celebrate(p);
   };
   const just = justTapped === `${date}|${p}|${t.id}`;
@@ -1028,6 +1059,9 @@ function taskRow(p, t, date) {
     h("button", { class: "task-main", onclick: tap, "aria-pressed": String(done) },
       h("span", { class: "emoji" }, t.emoji),
       h("span", { class: "tname" }, t.name,
+        t.kinds && n > 0 ? h("span", { class: "picks", role: "button", title: "选择种类",
+          onclick: e => { e.stopPropagation(); openPicker(date, p, t); } },
+          picksFor(state, date, p, t.id).join("") || "＋选") : null,
         resting && !ticked ? h("span", { class: "rest-tag" }, "生理期休息") : null,
         s >= 2 ? h("span", { class: "streak", title: `${s}-day streak` }, `🔥${s}`) : null),
       t.repeat
@@ -1047,6 +1081,27 @@ function taskRow(p, t, date) {
           onclick: () => opPeriodDay(p, date, !resting) }, "🩸")
       : null,
   );
+}
+
+// Pick which kinds (e.g. which fruits). Several allowed; changes save as you tap.
+let pickerCtx = null;
+function openPicker(date, p, t) {
+  pickerCtx = { date, p, taskId: t.id };
+  $("pickTitle").textContent = `${p === me() ? "" : state.people[p] + " "}吃了什么${t.name}？`;
+  renderPicker();
+  if (!$("pickDialog").open) $("pickDialog").showModal();
+}
+function renderPicker() {
+  if (!pickerCtx) return;
+  const { date, p, taskId } = pickerCtx, t = findTask(state, taskId);
+  if (!t) return;
+  const chosen = picksFor(state, date, p, taskId);
+  $("pickChoices").replaceChildren(...(t.kinds || []).map(k => {
+    const on = chosen.includes(k);
+    return h("button", { type: "button", class: "pick-btn" + (on ? " sel" : ""), "aria-pressed": String(on),
+      onclick: () => { opPick(date, p, taskId, k, !on); queueNotify(date, p, taskId); renderPicker(); } },
+      h("span", { class: "pick-emoji" }, k), h("span", { class: "pick-name" }, KIND_NAMES[k] || ""));
+  }));
 }
 
 function openMoodPicker() {

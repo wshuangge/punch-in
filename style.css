@@ -468,3 +468,16 @@ dialog.signin { text-align: center; width: min(380px, calc(100vw - 32px)); paddi
 /* the day's emojis (your dates, holidays): own row inside the box, readable size */
 .cal-day { overflow: hidden; }
 .marks { display: flex; justify-content: center; gap: 1px; font-size: 15px; line-height: 1; margin-top: 1px; }
+
+/* kind picker (which fruits) */
+.pick-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.pick-btn {
+  display: grid; justify-items: center; gap: 2px; padding: 8px 0 6px;
+  border: 2px solid var(--line); border-radius: 16px; background: var(--bg2);
+}
+.pick-btn.sel { border-color: var(--p1); background: var(--p1-soft); transform: scale(1.04); }
+.pick-emoji { font-size: 1.9rem; line-height: 1.1; }
+.pick-name { font-size: .72rem; color: var(--muted); font-weight: 600; }
+.picks { margin-left: 8px; font-size: 1rem; padding: 1px 6px; border-radius: 999px; background: #fff; border: 1.5px dashed var(--line); }
+.pick-btn:focus { outline: none; }
+.pick-btn:focus-visible { outline: 2px solid var(--p1); outline-offset: 2px; }

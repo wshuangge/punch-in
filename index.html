@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-version="20261218162239">
+<html lang="en" data-version="20261219020506">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&display=swap">
-  <link rel="stylesheet" href="style.css?v=20261218162239">
+  <link rel="stylesheet" href="style.css?v=20261219020506">
 </head>
 <body>
   <header class="top">
@@ -80,6 +80,16 @@
       <h2>Who's this cutie?</h2>
       <p class="hint">This phone will punch in as:</p>
       <div id="whoChoices" class="who-choices"></div>
+    </form>
+  </dialog>
+
+  <!-- Kind picker (e.g. which fruits) -->
+  <dialog id="pickDialog">
+    <form method="dialog">
+      <h2 id="pickTitle">吃了什么？</h2>
+      <p class="hint">可以多选，点一下选中，再点取消</p>
+      <div id="pickChoices" class="pick-grid"></div>
+      <div class="dialog-actions"><button value="close" class="primary">好了 ✨</button></div>
     </form>
   </dialog>
 
@@ -166,8 +176,8 @@
     </form>
   </dialog>
 
-  <script src="firebase-config.js?v=20261218162239"></script>
-  <script src="app.js?v=20261218162239"></script>
-  <script type="module" src="backend.js?v=20261218162239"></script>
+  <script src="firebase-config.js?v=20261219020506"></script>
+  <script src="app.js?v=20261219020506"></script>
+  <script type="module" src="backend.js?v=20261219020506"></script>
 </body>
 </html>
