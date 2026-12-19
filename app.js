@@ -24,9 +24,9 @@ const DEFAULT_STATE = {
   tasks: [
     // perWeek: a weekly goal (Mon–Sun) instead of every day; 🩸 days count as one
     { id: "gym", name: "健身", emoji: "💪", target: 1, owner: "both", periodSkip: true, perWeek: 5 },
-    { id: "veg", name: "蔬菜", emoji: "🥬", target: 1, owner: "both" },
+    { id: "veg", name: "吃蔬菜", emoji: "🥬", target: 1, owner: "both" },
     // kinds: after ticking, pick which ones (emoji); saved in picks[date][person][taskId]
-    { id: "fruit", name: "水果", emoji: "🥝", target: 1, owner: "both", kinds: [...FRUIT_KINDS] },
+    { id: "fruit", name: "吃水果", emoji: "🥝", target: 1, owner: "both", kinds: [...FRUIT_KINDS] },
     { id: "water", name: "喝水", emoji: "💧", target: 1, owner: "both" },
     // repeat: keeps counting (×1, ×2, …) and is done after the first
     { id: "bathroom", name: "拉便便", emoji: "💩", target: 1, owner: "both", repeat: true },
@@ -1609,7 +1609,7 @@ function taskRow(p, t, date) {
 let pickerCtx = null;
 function openPicker(date, p, t) {
   pickerCtx = { date, p, taskId: t.id };
-  $("pickTitle").textContent = `${p === me() ? "" : state.people[p] + " "}吃了什么${t.name}？`;
+  $("pickTitle").textContent = `${p === me() ? "" : state.people[p] + " "}吃了什么${t.name.replace(/^吃/, "")}？`;
   renderPicker();
   if (!$("pickDialog").open) $("pickDialog").showModal();
 }
