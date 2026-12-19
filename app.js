@@ -258,7 +258,7 @@ function notifyPayload() {
     const [date, ps, taskId] = key.split("|"), p = Number(ps);
     const t = findTask(state, taskId), n = countFor(state, date, p, taskId);
     if (!t || n <= 0) continue;
-    just.push({ emoji: t.emoji, name: pickLabel(date, p, t), n: t.repeat ? n : 0,
+    just.push({ emoji: dayEmoji(state, date, p, t), name: pickLabel(date, p, t), n: t.repeat ? n : 0,
       for: p === m ? "" : state.people[p], date: date === today ? "" : fmtDay(date) });
   }
   const ts = tasksFor(state, m);
@@ -270,7 +270,7 @@ function notifyPayload() {
       const ws = weekStreak(state, m, t, today);
       name += ` · 本周 ${weekCount(state, m, t, today)}/${t.perWeek}${ws ? ` · 🔥${ws}周` : ""}`;
     }
-    return { emoji: rest ? "🩸" : t.emoji, name, done: doneOn(state, today, m, t), n: t.repeat ? n : 0,
+    return { emoji: rest ? "🩸" : dayEmoji(state, today, m, t), name, done: doneOn(state, today, m, t), n: t.repeat ? n : 0,
       streak: t.perWeek ? 0 : streak(state, m, t, today), weekly: !!t.perWeek };
   });
   // Days in a row this person finished everything (counting today only once it's finished).
@@ -343,6 +343,8 @@ function opPick(date, p, taskId, kind, on) {
     setPicks(s, date, p, taskId, cur.sort((a, b) => order.indexOf(a) - order.indexOf(b)));
   }, `${state.people[p]}: ${on ? "+" : "−"}${kind} (${date})`);
 }
+// The emoji that stands for this todo on a given day: what was picked (🍓) or the default (🍌).
+const dayEmoji = (s, date, p, t) => picksFor(s, date, p, t.id)[0] || t.emoji;
 const pickLabel = (date, p, t) => { const k = picksFor(state, date, p, t.id); return k.length ? `${t.name}（${k.join("")}）` : t.name; };
 
 function opEditTask(id, changes) {
@@ -936,7 +938,8 @@ function halfStops(p, k, from) {
   const done = ts.filter(t => doneOn(state, k, p, t));
   const stops = ts.map((t, i) => {
     const a = from + i * seg, b = from + (i + 1) * seg;
-    const c = !done.includes(t) ? "var(--pie-off)" : excused(state, k, p, t) && countFor(state, k, p, t.id) < t.target ? "var(--rose)" : taskColor(t);
+    const c = !done.includes(t) ? "var(--pie-off)" : excused(state, k, p, t) && countFor(state, k, p, t.id) < t.target ? "var(--rose)"
+      : taskColor({ emoji: dayEmoji(state, k, p, t) });
     return `${c} ${a}deg ${b - gap}deg, var(--card) ${b - gap}deg ${b}deg`;
   });
   return { stops, done, all: done.length === ts.length };
@@ -1085,11 +1088,20 @@ function taskRow(p, t, date) {
   const just = justTapped === `${date}|${p}|${t.id}`;
   return h("li", { class: "task" + (done ? " done" : "") + (resting && !ticked ? " resting" : "") + (just ? " just" : "") },
     h("button", { class: "task-main", onclick: tap, "aria-pressed": String(done) },
-      h("span", { class: "emoji" }, t.emoji),
-      h("span", { class: "tname" }, t.name,
-        t.kinds && n > 0 ? h("span", { class: "picks", role: "button", title: "选择种类",
+      (() => {
+        const picked = t.kinds ? picksFor(state, date, p, t.id) : [];
+        if (!picked.length) return h("span", { class: "emoji" }, t.emoji);
+        return h("span", { class: "emoji picked" + (picked.length > 1 ? " many" : ""), role: "button", title: "换一换",
           onclick: e => { e.stopPropagation(); openPicker(date, p, t); } },
-          picksFor(state, date, p, t.id).join("") || "＋选") : null,
+          picked.slice(0, 2).join(""), picked.length > 2 ? h("small", {}, `+${picked.length - 2}`) : null);
+      })(),
+      h("span", { class: "tname" }, t.name,
+        // The icon shows what was picked; this tag invites a pick, or lists them all when there are many.
+        t.kinds && n > 0 && (picksFor(state, date, p, t.id).length === 0 || picksFor(state, date, p, t.id).length > 2)
+          ? h("span", { class: "picks", role: "button", title: "选择种类",
+              onclick: e => { e.stopPropagation(); openPicker(date, p, t); } },
+              picksFor(state, date, p, t.id).join("") || "＋选")
+          : null,
         resting && !ticked ? h("span", { class: "rest-tag" }, "生理期休息") : null,
         t.perWeek ? (() => {
           const c = weekCount(state, p, t, date);

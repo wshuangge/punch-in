@@ -486,3 +486,8 @@ dialog.signin { text-align: center; width: min(380px, calc(100vw - 32px)); paddi
 .week-chip { margin-left: 8px; font-size: .72rem; font-weight: 700; padding: 1px 8px; border-radius: 999px;
   background: #fff; color: var(--muted); border: 1.5px solid var(--line); white-space: nowrap; }
 .week-chip.met { color: #fff; background: var(--green); border-color: var(--green); }
+
+/* picked kinds take the todo's icon spot (🍓 instead of 🍌) */
+.emoji.picked { cursor: pointer; white-space: nowrap; }
+.emoji.picked.many { font-size: 1.05rem; letter-spacing: -2px; }
+.emoji.picked small { font-size: .6rem; font-weight: 700; color: var(--muted); letter-spacing: 0; margin-left: 2px; }
