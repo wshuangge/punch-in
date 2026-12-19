@@ -26,7 +26,7 @@ const DEFAULT_STATE = {
     { id: "gym", name: "健身", emoji: "💪", target: 1, owner: "both", periodSkip: true, perWeek: 5 },
     { id: "veg", name: "蔬菜", emoji: "🥬", target: 1, owner: "both" },
     // kinds: after ticking, pick which ones (emoji); saved in picks[date][person][taskId]
-    { id: "fruit", name: "水果", emoji: "🍌", target: 1, owner: "both", kinds: [...FRUIT_KINDS] },
+    { id: "fruit", name: "水果", emoji: "🥝", target: 1, owner: "both", kinds: [...FRUIT_KINDS] },
     { id: "water", name: "喝水", emoji: "💧", target: 1, owner: "both" },
     // repeat: keeps counting (×1, ×2, …) and is done after the first
     { id: "bathroom", name: "拉便便", emoji: "💩", target: 1, owner: "both", repeat: true },
@@ -355,7 +355,7 @@ function opPick(date, p, taskId, kind, on) {
     setPicks(s, date, p, taskId, cur.sort((a, b) => order.indexOf(a) - order.indexOf(b)));
   }, `${state.people[p]}: ${on ? "+" : "−"}${kind} (${date})`);
 }
-// The emoji that stands for this todo on a given day: what was picked (🍓) or the default (🍌).
+// The emoji that stands for this todo on a given day: what was picked (🍓) or the default (🥝).
 const dayEmoji = (s, date, p, t) => picksFor(s, date, p, t.id)[0] || t.emoji;
 const pickLabel = (date, p, t) => { const k = picksFor(state, date, p, t.id); return k.length ? `${t.name}（${k.join("")}）` : t.name; };
 
@@ -909,22 +909,65 @@ function placeVisits(s) {
   return Object.values(out).filter(v => s.places[v.key]);
 }
 
-// Leaflet + OpenStreetMap tiles, loaded only when the map is first shown.
-let leafletLoading = null, map = null, mapLayer = null, mapCount = -1;
-function loadLeaflet() {
-  if (window.L) return Promise.resolve(window.L);
-  if (leafletLoading) return leafletLoading;
-  leafletLoading = new Promise((resolve, reject) => {
-    const css = h("link", { rel: "stylesheet", href: "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css",
-      integrity: "sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=", crossorigin: "" });
-    const js = h("script", { src: "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js",
-      integrity: "sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=", crossorigin: "" });
-    js.onload = () => resolve(window.L);
-    js.onerror = () => { leafletLoading = null; reject(new Error("map failed to load")); };
+// The map: MapLibre (open source) drawing OpenFreeMap's free vector tiles
+// (no key, no account), recoloured in the app's pastel palette. Loaded only
+// when the 我们 tab is first opened.
+const MAPLIBRE = "https://unpkg.com/maplibre-gl@5.24.2/dist/maplibre-gl";
+let mapLoading = null, map = null, mapMarkers = [], mapDrawn = "";
+function loadMapLibre() {
+  if (window.maplibregl) return Promise.resolve(window.maplibregl);
+  if (mapLoading) return mapLoading;
+  mapLoading = new Promise((resolve, reject) => {
+    const css = h("link", { rel: "stylesheet", href: MAPLIBRE + ".css", crossorigin: "",
+      integrity: "sha384-uTttxo/aOKbdE5RlD/SPzSDoDmNvGlUYPjONi2MN/b7c9HPSvW07OIuyP7uL6jxK" });
+    const js = h("script", { src: MAPLIBRE + ".js", crossorigin: "",
+      integrity: "sha384-X6kbdejl82fAIaiA17OIV7LfhWyT6rQvwuUjE6h1+vcrMM+DMjVkzy6lgHDrNksF" });
+    js.onload = () => resolve(window.maplibregl);
+    js.onerror = () => { mapLoading = null; reject(new Error("map failed to load")); };
     document.head.append(css, js);
   });
-  return leafletLoading;
+  return mapLoading;
 }
+const PASTEL = {
+  land: "#fff6ee", park: "#e2f2da", wood: "#d6ecce", water: "#cde5f2", waterway: "#bcdbee",
+  residential: "#fdf0e7", building: "#f9e2d5", buildingEdge: "#f2d0bf",
+  minor: "#ffffff", majorCase: "#f6dccf", major: "#fffaf5", motorwayCase: "#fbd3c2", motorway: "#ffe6db",
+  rail: "#f0d6df", boundary: "#e8b5c6", text: "#7a5547", waterText: "#5b8bae", halo: "#fffaf5",
+};
+// Recolour OpenFreeMap's "positron" style; prefer Chinese place names when the map has them.
+function pastelize(style) {
+  for (const l of style.layers) {
+    const p = (l.paint ||= {}), id = l.id;
+    // Less map clutter: no highway shields, airports or runways.
+    if (/shield|airport|aeroway|boundary_3|boundary_disputed/.test(id)) { (l.layout ||= {}).visibility = "none"; continue; }
+    if (l.type === "background") p["background-color"] = PASTEL.land;
+    else if (id === "park") p["fill-color"] = PASTEL.park;
+    else if (id === "landcover_wood") p["fill-color"] = PASTEL.wood;
+    else if (id === "water") p["fill-color"] = PASTEL.water;
+    else if (id === "waterway") p["line-color"] = PASTEL.waterway;
+    else if (id === "landuse_residential") p["fill-color"] = PASTEL.residential;
+    else if (id === "building") { p["fill-color"] = PASTEL.building; p["fill-outline-color"] = PASTEL.buildingEdge; }
+    else if (/motorway.*casing/.test(id)) p["line-color"] = PASTEL.motorwayCase;
+    else if (/motorway.*(inner|subtle)/.test(id)) p["line-color"] = PASTEL.motorway;
+    else if (/major_casing/.test(id)) p["line-color"] = PASTEL.majorCase;
+    else if (/major_(inner|subtle)/.test(id)) p["line-color"] = PASTEL.major;
+    else if (/highway_(minor|path)/.test(id)) p["line-color"] = PASTEL.minor;
+    else if (/^railway/.test(id) && !/dashline/.test(id)) p["line-color"] = PASTEL.rail;
+    else if (/^boundary/.test(id)) p["line-color"] = PASTEL.boundary;
+    if (l.type === "symbol" && l.layout && l.layout["text-field"] && !/shield/.test(id)) {
+      p["text-color"] = /water/.test(id) ? PASTEL.waterText : PASTEL.text;
+      p["text-halo-color"] = PASTEL.halo;
+      l.layout["text-field"] = ["coalesce", ["get", "name:zh-Hans"], ["get", "name:zh"], l.layout["text-field"]];
+    }
+  }
+  return style;
+}
+let pastelStyle = null;
+async function getPastelStyle() {
+  if (!pastelStyle) pastelStyle = pastelize(await (await fetch("https://tiles.openfreemap.org/styles/positron")).json());
+  return pastelStyle;
+}
+
 function renderPlaces() {
   const visits = placeVisits(state);
   const days = new Set(visits.flatMap(v => [...v.days])).size;
@@ -933,32 +976,49 @@ function renderPlaces() {
   $("placesOptIn").hidden = cfg.location;
   $("placesMap").hidden = !visits.length;
   if (!visits.length) return;
-  loadLeaflet().then(L => {
+  Promise.all([loadMapLibre(), getPastelStyle()]).then(([ml, style]) => {
     if (!map) {
-      map = L.map($("placesMap"), { zoomControl: false, attributionControl: true, scrollWheelZoom: false });
-      L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-        maxZoom: 18, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }).addTo(map);
-      mapLayer = L.layerGroup().addTo(map);
+      map = new ml.Map({
+        container: $("placesMap"), style, attributionControl: { compact: true },
+        dragRotate: false, pitchWithRotate: false, touchPitch: false,
+        cooperativeGestures: true,          // one finger scrolls the page; two fingers move the map
+        locale: { "CooperativeGesturesHandler.MobileHelpText": "用两根手指移动地图",
+                  "CooperativeGesturesHandler.WindowsHelpText": "按住 Ctrl 滚动来缩放",
+                  "CooperativeGesturesHandler.MacHelpText": "按住 ⌘ 滚动来缩放" },
+      });
+      map.touchZoomRotate.disableRotation();
+      // Keep the map credits as a small ⓘ instead of a box over the map.
+      map.on("load", () => document.querySelectorAll(".places-map .maplibregl-compact-show")
+        .forEach(el => el.classList.remove("maplibregl-compact-show")));
     }
-    mapLayer.clearLayers();
-    const pts = [];
+    map.resize();
+    // Only redraw pins when something changed.
+    const sig = JSON.stringify(visits.map(v => [v.key, v.by, v.days.size, (state.places[v.key] || {}).name]).concat(state.avatars));
+    if (sig === mapDrawn) return;
+    const first = !mapDrawn;
+    mapDrawn = sig;
+    mapMarkers.forEach(mk => mk.remove());
+    mapMarkers = [];
+    const bounds = new ml.LngLatBounds();
     for (const v of visits) {
       const pl = state.places[v.key], both = v.by[0] && v.by[1];
       const icon = both ? "💕" : v.by[0] ? state.avatars[0] : state.avatars[1];
-      const marker = L.marker([pl.lat, pl.lng], { icon: L.divIcon({ className: "pin", html: "", iconSize: [34, 34], iconAnchor: [17, 30] }) });
-      marker.on("add", () => { const el = marker.getElement(); if (el) el.textContent = icon; });
       const who = [0, 1].filter(p => v.by[p]).map(p => `${state.avatars[p]} ${state.people[p]} ${v.by[p]} 天`).join(" · ");
-      marker.bindPopup(h("div", { class: "pin-pop" },
+      const pop = h("div", { class: "pin-pop" },
         h("strong", {}, pl.name || "某个地方"),
         h("div", {}, `${v.days.size} 天 · ${fmtDay(v.first)}${v.first !== v.last ? " – " + fmtDay(v.last) : ""}`),
-        h("div", { class: "muted" }, who)));
-      mapLayer.addLayer(marker);
-      pts.push([pl.lat, pl.lng]);
+        h("div", { class: "muted" }, who));
+      const marker = new ml.Marker({ element: h("div", { class: "pin" + (both ? " both" : "") }, icon), anchor: "bottom" })
+        .setLngLat([pl.lng, pl.lat])
+        .setPopup(new ml.Popup({ offset: 28, closeButton: false, maxWidth: "220px" }).setDOMContent(pop))
+        .addTo(map);
+      mapMarkers.push(marker);
+      bounds.extend([pl.lng, pl.lat]);
     }
-    setTimeout(() => {
-      map.invalidateSize();
-      if (mapCount !== pts.length) { mapCount = pts.length; map.fitBounds(pts, { padding: [36, 36], maxZoom: 13 }); }
-    }, 60);
+    if (first || mapMarkers.length) {
+      if (visits.length === 1) map.jumpTo({ center: bounds.getCenter(), zoom: 12 });
+      else map.fitBounds(bounds, { padding: 44, maxZoom: 13, duration: first ? 0 : 600 });
+    }
   }).catch(() => { $("placesEmpty").hidden = false; $("placesEmpty").textContent = "地图加载失败，检查网络后再打开试试"; });
 }
 
@@ -1313,7 +1373,7 @@ const holidaysOn = date => (cfg.holidays ? holidaysOfYear(parseKey(date).getFull
 
 // ---------- todo colors (for the calendar pies) ----------
 const EMOJI_COLORS = {
-  "💪": "#f5a23a", "🏋️": "#8a8f98", "🥬": "#5cbf5c", "🥦": "#4fa84f", "🍌": "#ffd43b", "🍎": "#ef5350",
+  "💪": "#f5a23a", "🏋️": "#8a8f98", "🥬": "#5cbf5c", "🥦": "#4fa84f", "🍌": "#ffd43b", "🍎": "#ef5350", "🥝": "#8cc63f", "🍓": "#ff4d6d", "🍊": "#ff9f1c", "🍇": "#9b5de5",
   "💧": "#4fb3f6", "💩": "#9a643c", "😴": "#8e8cd8", "📚": "#5b8def", "🧘": "#b48be0", "🚶": "#7cc4a0",
   "🏃": "#ff8a65", "🦷": "#9fd8f0", "💊": "#f06292", "🥛": "#d9e6f2", "🍵": "#8bc34a", "☀️": "#ffc107",
 };

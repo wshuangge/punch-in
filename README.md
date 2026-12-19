@@ -12,7 +12,7 @@ A tiny shared daily-todo tracker for two people. It's nominally for the gym, but
 - 🩸 Optional period tracking for one of you: log start and end, and see predicted periods, the fertile window and likely ovulation on the calendar. Predictions use the average of the last six cycles, assume 28 days until there's history, and are estimates, not medical advice. Each phone can hide it.
 - You see each other's check-ins, moods and 💗 within about a second.
 
-- 🗺️ **足迹 (places):** with 📍 on (per phone, opt-in), today's punch-ins note where you are, rounded to ~1 km; the 我们 tab shows pins (💕 both of you, 🐶/🐷 one of you) on an OpenStreetMap map (Leaflet).
+- 🗺️ **足迹 (places):** with 📍 on (per phone, opt-in), today's punch-ins note where you are, rounded to ~1 km; the 我们 tab shows pins (💕 both of you, 🐶/🐷 one of you) on a pastel-recoloured OpenFreeMap map drawn with MapLibre (both free, no key).
 - 📅 **Google Calendar:** each of you connects your own calendar (read-only); the next ~2 months are copied into the shared data so you both see each other's schedule on Home and on any calendar day. Private events show as "忙碌 🔒". Google only gives a browser a 1-hour key, so the app refreshes by itself within that hour and otherwise shows a one-tap 🔄.
 - 💫 **Wish list:** things to do together, with an emoji and effort level guessed once from the words and saved.
 
