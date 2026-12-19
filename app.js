@@ -887,12 +887,12 @@ async function nameWhere(cell) {
   if (naming.has(cell.key)) return;
   naming.add(cell.key);
   try {
-    const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=14&lat=${cell.lat}&lon=${cell.lng}&accept-language=zh-CN,zh,en`);
+    const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=14&lat=${cell.lat}&lon=${cell.lng}&accept-language=en`);
     if (!res.ok) return;
     const a = (await res.json()).address || {};
     const small = a.neighbourhood || a.suburb || a.city_district || a.quarter || a.village || a.town || "";
     const big = a.city || a.town || a.county || a.state || "";
-    const name = [...new Set([small, big].filter(Boolean))].join(" · ") || "某个地方";
+    const name = [...new Set([small, big].filter(Boolean))].join(" · ") || "Somewhere";
     doOp(s => { if (s.places[cell.key] && !s.places[cell.key].name) s.places[cell.key].name = name.slice(0, 60); }, `📍 ${name}`);
   } catch (_) { /* try again next time */ } finally { naming.delete(cell.key); }
 }
@@ -934,7 +934,7 @@ const PASTEL = {
   minor: "#ffffff", majorCase: "#f6dccf", major: "#fffaf5", motorwayCase: "#fbd3c2", motorway: "#ffe6db",
   rail: "#f0d6df", boundary: "#e8b5c6", text: "#7a5547", waterText: "#5b8bae", halo: "#fffaf5",
 };
-// Recolour OpenFreeMap's "positron" style; prefer Chinese place names when the map has them.
+// Recolour OpenFreeMap's "positron" style; labels in English.
 function pastelize(style) {
   for (const l of style.layers) {
     const p = (l.paint ||= {}), id = l.id;
@@ -957,7 +957,7 @@ function pastelize(style) {
     if (l.type === "symbol" && l.layout && l.layout["text-field"] && !/shield/.test(id)) {
       p["text-color"] = /water/.test(id) ? PASTEL.waterText : PASTEL.text;
       p["text-halo-color"] = PASTEL.halo;
-      l.layout["text-field"] = ["coalesce", ["get", "name:zh-Hans"], ["get", "name:zh"], l.layout["text-field"]];
+      l.layout["text-field"] = ["coalesce", ["get", "name:en"], ["get", "name:latin"], ["get", "name"]];
     }
   }
   return style;
@@ -1003,10 +1003,11 @@ function renderPlaces() {
     for (const v of visits) {
       const pl = state.places[v.key], both = v.by[0] && v.by[1];
       const icon = both ? "💕" : v.by[0] ? state.avatars[0] : state.avatars[1];
-      const who = [0, 1].filter(p => v.by[p]).map(p => `${state.avatars[p]} ${state.people[p]} ${v.by[p]} 天`).join(" · ");
+      const days = n => `${n} day${n === 1 ? "" : "s"}`;
+      const who = [0, 1].filter(p => v.by[p]).map(p => `${state.avatars[p]} ${state.people[p]} ${days(v.by[p])}`).join(" · ");
       const pop = h("div", { class: "pin-pop" },
-        h("strong", {}, pl.name || "某个地方"),
-        h("div", {}, `${v.days.size} 天 · ${fmtDay(v.first)}${v.first !== v.last ? " – " + fmtDay(v.last) : ""}`),
+        h("strong", {}, pl.name || "Somewhere"),
+        h("div", {}, `${days(v.days.size)} · ${fmtDay(v.first)}${v.first !== v.last ? " – " + fmtDay(v.last) : ""}`),
         h("div", { class: "muted" }, who));
       const marker = new ml.Marker({ element: h("div", { class: "pin" + (both ? " both" : "") }, icon), anchor: "bottom" })
         .setLngLat([pl.lng, pl.lat])
