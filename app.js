@@ -40,6 +40,9 @@ const DEFAULT_STATE = {
   specials: [],  // [{ id, name, emoji, date: "YYYY-MM-DD", yearly: bool }]
   // Things to do together. emoji and effort are guessed once when added, then saved.
   wishes: [],    // [{ id, text, emoji, effort: 1|2|3, by: person, added: date, done: date | null }]
+  // 足迹: where punch-ins happened, rounded to ~1 km cells ("40.71,-74.01").
+  places: {},    // places[cell] = { lat, lng, name }
+  locs: {},      // locs[date][person] = [cell, …]
   moods: {},     // moods[date][person] = emoji
   miss: {},      // miss[date][person] = 💗 sent that day
   picks: {},     // picks[date][person][taskId] = ["🍎", "🍓"] (which kinds)
@@ -49,13 +52,17 @@ const DEFAULT_STATE = {
 const cfg = {
   get me() { const v = localStorage.getItem("punchin.me"); return v === null ? null : Number(v); },
   set me(v) { localStorage.setItem("punchin.me", String(v)); },
+  get location() { return localStorage.getItem("punchin.location") === "1"; },        // opt-in
+  set location(v) { localStorage.setItem("punchin.location", v ? "1" : "0"); },
+  get calendar() { return localStorage.getItem("punchin.calendar") === "1"; },        // connected before
+  set calendar(v) { localStorage.setItem("punchin.calendar", v ? "1" : "0"); },
   get holidays() { return localStorage.getItem("punchin.holidays") !== "0"; },
   set holidays(v) { localStorage.setItem("punchin.holidays", v ? "1" : "0"); },
   get notify() { return localStorage.getItem("punchin.notify") !== "0"; },
   set notify(v) { localStorage.setItem("punchin.notify", v ? "1" : "0"); },
   get showPeriod() { return localStorage.getItem("punchin.showPeriod") !== "0"; },
   set showPeriod(v) { localStorage.setItem("punchin.showPeriod", v ? "1" : "0"); },
-  clear() { ["me", "showPeriod", "notify"].forEach(k => localStorage.removeItem("punchin." + k)); },
+  clear() { ["me", "showPeriod", "notify", "location", "calendar"].forEach(k => localStorage.removeItem("punchin." + k)); },
 };
 
 // ---------- helpers ----------
@@ -160,6 +167,8 @@ function normalize(d) {
   d.miss = d.miss && typeof d.miss === "object" ? d.miss : {};
   d.picks = d.picks && typeof d.picks === "object" ? d.picks : {};
   d.wishes = Array.isArray(d.wishes) ? d.wishes : [];
+  d.places = d.places && typeof d.places === "object" ? d.places : {};
+  d.locs = d.locs && typeof d.locs === "object" ? d.locs : {};
   return d;
 }
 
@@ -706,11 +715,13 @@ function render() {
   const who = tracked(state).includes(me()) ? me() : tracked(state)[0];
   const cyc = periodOn() ? cycleInfo(state, who) : null;
   if (tab === "wish") {
+    renderPlaces();
     renderWishes();
   } else if (tab === "home") {
     renderHero(today);
     renderDuoCards(today);
     renderSpecials(today);
+    renderSchedule($("homeSchedule"), today);
     renderExtras($("homeExtras"), today, today, cyc);
     renderBoard($("homeBoard"), today);
   } else {
@@ -721,6 +732,7 @@ function render() {
     $("todayBtn").hidden = viewDate === today;
     renderCalendar(today, cyc);
     renderExtras($("extras"), viewDate, today, cyc);
+    renderSchedule($("calSchedule"), viewDate);
     // Future days: see what's coming (holidays, dates, cycle), but nothing to tick yet.
     if (viewDate > today) $("board").replaceChildren(h("p", { class: "future-note" }, "还没到这一天 ✨ 到时候再来打卡吧"));
     else renderBoard($("board"), viewDate);
@@ -833,6 +845,228 @@ function dayCell(k, today, cyc, outside) {
         marks.map(x => h("span", {}, x.e))) : null;
     })(),
   );
+}
+
+// ---------- 足迹: places we punched in ----------
+// With 📍 on (per phone, opt-in), each of TODAY's punch-ins notes where this
+// phone is, rounded to ~1 km. Places get a name once (OpenStreetMap), then the
+// 我们 tab shows them as pins: 💕 both, 🐶/🐷 one of you.
+const cellOf = (lat, lng) => {
+  const la = Math.round(lat * 100) / 100, lo = Math.round(lng * 100) / 100;
+  return { key: `${la.toFixed(2)},${lo.toFixed(2)}`, lat: la, lng: lo };
+};
+let lastFix = null;                         // { cell, at } so quick ticks don't re-ask the GPS
+function hereNow() {
+  if (lastFix && Date.now() - lastFix.at < 10 * 60 * 1000) return Promise.resolve(lastFix.cell);
+  return new Promise(resolve => {
+    if (!navigator.geolocation) return resolve(null);
+    navigator.geolocation.getCurrentPosition(
+      pos => { const cell = cellOf(pos.coords.latitude, pos.coords.longitude); lastFix = { cell, at: Date.now() }; resolve(cell); },
+      () => resolve(null),
+      { enableHighAccuracy: false, maximumAge: 10 * 60 * 1000, timeout: 12000 });
+  });
+}
+async function recordPlace(date) {
+  if (!cfg.location || date !== todayKey() || cfg.me === null) return;
+  const cell = await hereNow();
+  if (!cell) return;
+  const who = me();
+  const known = state.places[cell.key], already = ((state.locs[date] || {})[who] || []).includes(cell.key);
+  if (!known || !already) {
+    doOp(s => {
+      if (!s.places[cell.key]) s.places[cell.key] = { lat: cell.lat, lng: cell.lng };
+      const day = (s.locs[date] ||= {}), list = (day[who] ||= []);
+      if (!list.includes(cell.key)) list.push(cell.key);
+    }, `📍 ${state.people[who]} @ ${cell.key} (${date})`);
+  }
+  if (!(state.places[cell.key] || {}).name) nameWhere(cell);
+}
+// A friendly name for a place, once, from OpenStreetMap (no key needed).
+const naming = new Set();
+async function nameWhere(cell) {
+  if (naming.has(cell.key)) return;
+  naming.add(cell.key);
+  try {
+    const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=14&lat=${cell.lat}&lon=${cell.lng}&accept-language=zh-CN,zh,en`);
+    if (!res.ok) return;
+    const a = (await res.json()).address || {};
+    const small = a.neighbourhood || a.suburb || a.city_district || a.quarter || a.village || a.town || "";
+    const big = a.city || a.town || a.county || a.state || "";
+    const name = [...new Set([small, big].filter(Boolean))].join(" · ") || "某个地方";
+    doOp(s => { if (s.places[cell.key] && !s.places[cell.key].name) s.places[cell.key].name = name.slice(0, 60); }, `📍 ${name}`);
+  } catch (_) { /* try again next time */ } finally { naming.delete(cell.key); }
+}
+
+// Everything known about each place: which days, by whom.
+function placeVisits(s) {
+  const out = {};
+  for (const [date, byP] of Object.entries(s.locs)) for (const [p, keys] of Object.entries(byP)) for (const k of keys) {
+    const v = (out[k] ||= { key: k, days: new Set(), by: { 0: 0, 1: 0 }, first: date, last: date });
+    v.days.add(date); v.by[p]++;
+    if (date < v.first) v.first = date;
+    if (date > v.last) v.last = date;
+  }
+  return Object.values(out).filter(v => s.places[v.key]);
+}
+
+// Leaflet + OpenStreetMap tiles, loaded only when the map is first shown.
+let leafletLoading = null, map = null, mapLayer = null, mapCount = -1;
+function loadLeaflet() {
+  if (window.L) return Promise.resolve(window.L);
+  if (leafletLoading) return leafletLoading;
+  leafletLoading = new Promise((resolve, reject) => {
+    const css = h("link", { rel: "stylesheet", href: "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css",
+      integrity: "sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=", crossorigin: "" });
+    const js = h("script", { src: "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js",
+      integrity: "sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=", crossorigin: "" });
+    js.onload = () => resolve(window.L);
+    js.onerror = () => { leafletLoading = null; reject(new Error("map failed to load")); };
+    document.head.append(css, js);
+  });
+  return leafletLoading;
+}
+function renderPlaces() {
+  const visits = placeVisits(state);
+  const days = new Set(visits.flatMap(v => [...v.days])).size;
+  $("placesCount").textContent = visits.length ? `${visits.length} 个地方 · ${days} 天` : "";
+  $("placesEmpty").hidden = visits.length > 0;
+  $("placesOptIn").hidden = cfg.location;
+  $("placesMap").hidden = !visits.length;
+  if (!visits.length) return;
+  loadLeaflet().then(L => {
+    if (!map) {
+      map = L.map($("placesMap"), { zoomControl: false, attributionControl: true, scrollWheelZoom: false });
+      L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        maxZoom: 18, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }).addTo(map);
+      mapLayer = L.layerGroup().addTo(map);
+    }
+    mapLayer.clearLayers();
+    const pts = [];
+    for (const v of visits) {
+      const pl = state.places[v.key], both = v.by[0] && v.by[1];
+      const icon = both ? "💕" : v.by[0] ? state.avatars[0] : state.avatars[1];
+      const marker = L.marker([pl.lat, pl.lng], { icon: L.divIcon({ className: "pin", html: "", iconSize: [34, 34], iconAnchor: [17, 30] }) });
+      marker.on("add", () => { const el = marker.getElement(); if (el) el.textContent = icon; });
+      const who = [0, 1].filter(p => v.by[p]).map(p => `${state.avatars[p]} ${state.people[p]} ${v.by[p]} 天`).join(" · ");
+      marker.bindPopup(h("div", { class: "pin-pop" },
+        h("strong", {}, pl.name || "某个地方"),
+        h("div", {}, `${v.days.size} 天 · ${fmtDay(v.first)}${v.first !== v.last ? " – " + fmtDay(v.last) : ""}`),
+        h("div", { class: "muted" }, who)));
+      mapLayer.addLayer(marker);
+      pts.push([pl.lat, pl.lng]);
+    }
+    setTimeout(() => {
+      map.invalidateSize();
+      if (mapCount !== pts.length) { mapCount = pts.length; map.fitBounds(pts, { padding: [36, 36], maxZoom: 13 }); }
+    }, 60);
+  }).catch(() => { $("placesEmpty").hidden = false; $("placesEmpty").textContent = "地图加载失败，检查网络后再打开试试"; });
+}
+
+// ---------- Google Calendar: each of you sees both schedules ----------
+// Each phone reads its own Google Calendar (read-only) and saves a short copy
+// of the next ~2 months in spaces/cal-<person>, which both phones watch.
+// Google gives a browser a 1-hour key with no way to renew it in the
+// background, so: open within the hour → refreshes by itself; later → one
+// tap on 🔄 (Google only allows that window after a tap).
+const CAL_BACK_DAYS = 7, CAL_AHEAD_DAYS = 60;
+const calDocs = { 0: null, 1: null };
+let calSubs = [], calSyncing = false, calLastSync = 0, calError = "";
+
+function watchCalendars() {
+  calSubs.forEach(u => u && u());
+  calSubs = [0, 1].map(p => backend().subscribeDoc(`cal-${p}`, d => { calDocs[p] = d; render(); }));
+}
+function toEvent(e) {
+  if (!e || e.status === "cancelled") return null;
+  const self = (e.attendees || []).find(a => a.self);
+  if (self && self.responseStatus === "declined") return null;
+  const allDay = !!(e.start && e.start.date);
+  const start = allDay ? e.start.date : e.start && e.start.dateTime;
+  if (!start) return null;
+  const end = (allDay ? e.end && e.end.date : e.end && e.end.dateTime) || start;
+  const hidden = e.visibility === "private" || e.visibility === "confidential";
+  return { t: hidden ? "忙碌 🔒" : String(e.summary || "（无标题）").slice(0, 80), s: start, e: end, a: allDay ? 1 : 0,
+    l: hidden ? "" : String(e.location || "").split(",")[0].slice(0, 40) };
+}
+// Events on a local date (all-day end dates are exclusive).
+function eventsOn(p, date) {
+  const d = calDocs[p];
+  if (!d || !Array.isArray(d.events)) return [];
+  const dayStart = parseKey(date), dayEnd = parseKey(addDays(date, 1));
+  return d.events.filter(ev => {
+    if (ev.a) return ev.s <= date && date < ev.e;
+    const s0 = new Date(ev.s), e0 = new Date(ev.e);
+    return s0 < dayEnd && (e0 > dayStart || +e0 === +s0 && s0 >= dayStart);
+  }).sort((x, y) => (y.a - x.a) || (x.s < y.s ? -1 : 1));
+}
+const fmtTime = iso => new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+
+async function syncCalendar(interactive) {
+  if (calSyncing || !user || cfg.me === null) return;
+  let token = backend().calendarToken();
+  if (!token && !interactive) { render(); return; }
+  calSyncing = true; calError = ""; render();
+  try {
+    if (!token) token = await backend().connectCalendar();
+    if (!token) return;                                    // went to Google in this tab; continues on return
+    const from = parseKey(addDays(todayKey(), -CAL_BACK_DAYS)), to = parseKey(addDays(todayKey(), CAL_AHEAD_DAYS));
+    const q = [["timeMin", from.toISOString()], ["timeMax", to.toISOString()], ["singleEvents", "true"],
+      ["orderBy", "startTime"], ["maxResults", "250"]].map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join("&");
+    const res = await fetch(`https://www.googleapis.com/calendar/v3/calendars/primary/events?${q}`,
+      { headers: { Authorization: "Bearer " + token } });
+    if (res.status === 401) { backend().forgetCalendarToken(); calError = "授权过期了，点 🔄 再同步一次"; return; }
+    if (!res.ok) { calError = res.status === 403 ? "Google 没有允许读取日历（见设置里的说明）" : `同步失败（${res.status}）`; return; }
+    const events = ((await res.json()).items || []).map(toEvent).filter(Boolean).slice(0, 300);
+    await backend().writeDoc(`cal-${me()}`, { updated: new Date().toISOString(), events });
+    cfg.calendar = true;
+    calLastSync = Date.now();
+  } catch (e) {
+    const code = (e && e.code) || "";
+    calError = code.includes("popup-closed") || code.includes("cancelled") ? "" : "连接日历没成功" + (code ? `（${code}）` : "");
+  } finally {
+    calSyncing = false;
+    render();
+  }
+}
+async function disconnectCalendar() {
+  if (!confirm("断开 Google 日历？你的日程会从 App 里移除（不会动你的 Google 日历本身）。")) return;
+  cfg.calendar = false;
+  backend().forgetCalendarToken();
+  try { await backend().writeDoc(`cal-${me()}`, { updated: new Date().toISOString(), events: [], off: true }); } catch (_) {}
+  render();
+}
+
+function scheduleColumn(p, date) {
+  const doc = calDocs[p], mine = p === me(), evs = eventsOn(p, date);
+  const connected = doc && !doc.off;
+  let status = null;
+  if (mine) {
+    if (calSyncing) status = h("span", { class: "muted" }, "同步中…");
+    else if (!cfg.calendar && !connected) status = h("button", { class: "pill sm-pill", onclick: () => syncCalendar(true) }, "📅 连接 Google 日历");
+    else status = h("button", { class: "pill sm-pill", title: "重新同步", onclick: () => syncCalendar(true) },
+      backend().calendarToken() && connected ? `🔄 ${fmtTime(doc.updated)}` : "🔄 同步");
+  } else if (connected) status = h("span", { class: "muted" }, `更新于 ${fmtDay(dateKey(new Date(doc.updated)))} ${fmtTime(doc.updated)}`);
+  return h("div", { class: "sched-col p" + p },
+    h("div", { class: "sched-head" }, h("strong", {}, `${state.avatars[p]} ${state.people[p]}`), status),
+    connected
+      ? (evs.length ? h("ul", { class: "sched-list" }, evs.map(ev => h("li", {},
+          h("span", { class: "sched-time" }, ev.a ? "全天" : fmtTime(ev.s)),
+          h("span", { class: "sched-title" }, ev.t, ev.l ? h("small", {}, ` · ${ev.l}`) : null))))
+        : h("p", { class: "sched-empty" }, "没有安排 ☕"))
+      : h("p", { class: "sched-empty" }, mine ? "连接后，你们俩都能看到彼此的日程" : "还没连接日历"),
+  );
+}
+function renderSchedule(box, date) {
+  const anyone = calDocs[0] || calDocs[1] || cfg.calendar;
+  if (!box) return;
+  box.hidden = false;
+  const m = me();
+  box.replaceChildren(
+    h("div", { class: "sched-title-row" }, h("h3", {}, date === todayKey() ? "📅 今天的日程" : `📅 ${fmtDay(date)} 的日程`)),
+    calError ? h("p", { class: "error small" }, calError) : null,
+    h("div", { class: "sched-cols" }, scheduleColumn(m, date), scheduleColumn(1 - m, date)),
+  );
+  if (!anyone && date !== todayKey()) box.hidden = true;
 }
 
 // ---------- wish list: things to do together ----------
@@ -1263,6 +1497,7 @@ function taskRow(p, t, date) {
     if (up) { justTapped = `${date}|${p}|${t.id}`; burst(e.clientX, e.clientY, [t.emoji].concat(sparkFor(p))); }
     opCheck(date, p, t.id, up ? 1 : -1);
     if (up) queueNotify(date, p, t.id);
+    if (up) recordPlace(date);
     if (up && t.kinds && t.kinds.length) openPicker(date, p, t);
     if (up && !wasAll && dayProgress(state, date, p) >= 1) celebrate(p);
   };
@@ -1397,6 +1632,9 @@ function renderSettings() {
   $("showPeriod").checked = cfg.showPeriod;
   $("notifyToggle").checked = cfg.notify;
   $("holidaysToggle").checked = cfg.holidays;
+  $("locationToggle").checked = cfg.location;
+  $("calStatus").textContent = cfg.calendar || (calDocs[me()] && !calDocs[me()].off) ? "已连接" : "未连接";
+  $("calDisconnect").hidden = !(cfg.calendar || (calDocs[me()] && !calDocs[me()].off));
   $("notifyWho").textContent = state.people[1 - me()];
   $("notifyRow").hidden = !window.PUNCHIN_NOTIFY_URL;
   $("showPeriodRow").hidden = !tracked(state).length;
@@ -1473,6 +1711,9 @@ function wireSettings() {
   $("showPeriod").onchange = e => { cfg.showPeriod = e.target.checked; render(); };
   $("notifyToggle").onchange = e => { cfg.notify = e.target.checked; };
   $("holidaysToggle").onchange = e => { cfg.holidays = e.target.checked; render(); };
+  $("locationToggle").onchange = e => { setLocation(e.target.checked); renderSettings(); };
+  $("calConnect").onclick = () => { $("settingsDialog").close(); syncCalendar(true); };
+  $("calDisconnect").onclick = () => { $("settingsDialog").close(); disconnectCalendar(); };
   $("addSpecial").onclick = () => {
     const name = $("spName").value.trim(), date = $("spDate").value;
     if (!name) { $("spName").focus(); return; }
@@ -1493,6 +1734,17 @@ function wireSettings() {
     $("settingsDialog").close();
     await backend().signOut();
   };
+}
+
+// Turning 📍 on asks the phone for permission right away (nothing is recorded until a punch-in).
+async function setLocation(on) {
+  cfg.location = on;
+  if (on) {
+    const cell = await hereNow();
+    if (!cell) { cfg.location = false; toast("没拿到定位：请在手机设置里允许 Safari 使用位置"); }
+    else toast("📍 已开启：之后打卡时会记下大概的地点");
+  }
+  render();
 }
 
 function openSettings(focusId) {
@@ -1591,10 +1843,12 @@ async function onData(data, fromCache) {
     }
     forgetLegacy();
   }
+  const firstLoad = !remote;
   if (remote) announce(remote, next);
   remote = next;
   rebuild();
   const known = resolveMe();
+  if (firstLoad) { watchCalendars(); if (cfg.calendar) setTimeout(() => syncCalendar(false), 300); }
   render();
   setStatus("");
   if (!known) {
@@ -1647,11 +1901,15 @@ $("missCard").onclick = e => {
 };
 wireSettings();
 wireWishes();
+$("placesOptIn").onclick = () => setLocation(true);
 
 $("signInBtn").onclick = doSignIn;
 $("signInDialog").addEventListener("cancel", e => e.preventDefault());
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden) render(); // also rolls over to a new day
+  if (!document.hidden) {
+    render(); // also rolls over to a new day
+    if (cfg.calendar && Date.now() - calLastSync > 10 * 60 * 1000) syncCalendar(false);
+  }
   else { flush(); sendNotify(); }
 });
 window.addEventListener("beforeunload", e => {

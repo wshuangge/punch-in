@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-version="20261219175145">
+<html lang="en" data-version="20261219175846">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&display=swap">
-  <link rel="stylesheet" href="style.css?v=20261219175145">
+  <link rel="stylesheet" href="style.css?v=20261219175846">
 </head>
 <body>
   <header class="top">
@@ -31,6 +31,7 @@
     </div>
 
     <section id="specials" class="specials" aria-label="Special dates" hidden></section>
+    <section id="homeSchedule" class="schedule" aria-label="Today's schedule" hidden></section>
     <section id="homeExtras" class="extras" hidden></section>
 
     <h2 class="section-title">Today's little missions ✨</h2>
@@ -51,11 +52,22 @@
     </nav>
 
     <section id="extras" class="extras" hidden></section>
+    <section id="calSchedule" class="schedule" hidden></section>
     <main id="board" class="board"></main>
   </div>
 
   <!-- Wish list: things to do together -->
   <div id="tab-wish" class="tab" hidden>
+    <section class="places-card">
+      <div class="wish-head">
+        <h2>我们去过的地方 🗺️</h2>
+        <span id="placesCount" class="muted"></span>
+      </div>
+      <div id="placesMap" class="places-map" hidden></div>
+      <p id="placesEmpty" class="places-empty">打卡时记下大概的地点（约 1 公里），这里会慢慢长出我们的足迹 📍</p>
+      <button id="placesOptIn" type="button" class="pill rose-outline">📍 在这台手机开启地点记录</button>
+    </section>
+
     <section class="wish-card">
       <div class="wish-head">
         <h2>我们的愿望清单 💫</h2>
@@ -78,7 +90,7 @@
   <nav class="tabbar" aria-label="Sections">
     <button data-tab="home" class="active"><span class="tab-ico">🏠</span>Home</button>
     <button data-tab="cal"><span class="tab-ico">📅</span>Calendar</button>
-    <button data-tab="wish"><span class="tab-ico">💫</span>愿望</button>
+    <button data-tab="wish"><span class="tab-ico">💕</span>我们</button>
     <button data-tab="settings"><span class="tab-ico">⚙️</span>Settings</button>
   </nav>
 
@@ -184,6 +196,16 @@
         <button type="button" id="addSpecial" class="primary">Add</button>
       </div>
 
+      <h3>📍 足迹</h3>
+      <div class="add-row">
+        <label class="check-label"><input id="locationToggle" type="checkbox"> 打卡时记录大概地点（约 1 公里，只记当天的打卡）</label>
+      </div>
+
+      <h3>📅 Google 日历</h3>
+      <p class="hint">状态：<strong id="calStatus"></strong>。只读，同步前 7 天到后 60 天，你们俩都能看到彼此的日程；私密活动只显示"忙碌 🔒"。
+        <button type="button" id="calConnect" class="link-btn">连接 / 立即同步</button>
+        <button type="button" id="calDisconnect" class="link-btn">断开</button></p>
+
       <h3>Holidays</h3>
       <div class="add-row">
         <label class="check-label"><input id="holidaysToggle" type="checkbox"> 🎉 Show holidays (中国传统节日、情侣节日、美国节日)</label>
@@ -211,8 +233,8 @@
     </form>
   </dialog>
 
-  <script src="firebase-config.js?v=20261219175145"></script>
-  <script src="app.js?v=20261219175145"></script>
-  <script type="module" src="backend.js?v=20261219175145"></script>
+  <script src="firebase-config.js?v=20261219175846"></script>
+  <script src="app.js?v=20261219175846"></script>
+  <script type="module" src="backend.js?v=20261219175846"></script>
 </body>
 </html>
