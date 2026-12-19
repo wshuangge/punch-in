@@ -38,6 +38,8 @@ const DEFAULT_STATE = {
   sexes: [null, null],
   cycles: {},    // cycles[person] = [{ start: "YYYY-MM-DD", end: "YYYY-MM-DD" | null }]
   specials: [],  // [{ id, name, emoji, date: "YYYY-MM-DD", yearly: bool }]
+  // Things to do together. emoji and effort are guessed once when added, then saved.
+  wishes: [],    // [{ id, text, emoji, effort: 1|2|3, by: person, added: date, done: date | null }]
   moods: {},     // moods[date][person] = emoji
   miss: {},      // miss[date][person] = 💗 sent that day
   picks: {},     // picks[date][person][taskId] = ["🍎", "🍓"] (which kinds)
@@ -157,6 +159,7 @@ function normalize(d) {
   d.moods = d.moods && typeof d.moods === "object" ? d.moods : {};
   d.miss = d.miss && typeof d.miss === "object" ? d.miss : {};
   d.picks = d.picks && typeof d.picks === "object" ? d.picks : {};
+  d.wishes = Array.isArray(d.wishes) ? d.wishes : [];
   return d;
 }
 
@@ -695,13 +698,16 @@ function render() {
   $("todayLabel").textContent = parseKey(today).toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" });
   $("tab-home").hidden = tab !== "home";
   $("tab-cal").hidden = tab !== "cal";
+  $("tab-wish").hidden = tab !== "wish";
   document.querySelectorAll && document.querySelectorAll(".tabbar [data-tab]").forEach(b =>
     b.classList.toggle("active", b.dataset.tab === tab));
 
   // The calendar shades one person's cycle: yours if you're tracked, otherwise the other's.
   const who = tracked(state).includes(me()) ? me() : tracked(state)[0];
   const cyc = periodOn() ? cycleInfo(state, who) : null;
-  if (tab === "home") {
+  if (tab === "wish") {
+    renderWishes();
+  } else if (tab === "home") {
     renderHero(today);
     renderDuoCards(today);
     renderSpecials(today);
@@ -827,6 +833,181 @@ function dayCell(k, today, cyc, outside) {
         marks.map(x => h("span", {}, x.e))) : null;
     })(),
   );
+}
+
+// ---------- wish list: things to do together ----------
+// When a wish is added we guess an emoji and an effort level from its words
+// (Chinese or English) and SAVE them, so they never change on refresh.
+// Effort: 1 = 轻松 (an evening), 2 = 要安排 (a day out / planning), 3 = 大计划 (travel, big life stuff).
+const WISH_RULES = [
+  // [keywords, emoji, effort]   — first match wins for the emoji; effort takes the max of all matches
+  [["极光", "aurora", "northern lights"], "🌌", 3],
+  [["日本", "japan", "tokyo", "东京", "京都", "大阪"], "🗾", 3],
+  [["巴黎", "paris", "法国", "france"], "🗼", 3],
+  [["迪士尼", "disney"], "🏰", 3],
+  [["环球影城", "universal studios"], "🎢", 3],
+  [["婚礼", "结婚", "wedding", "marry", "求婚", "propose"], "💍", 3],
+  [["搬家", "买房", "new home", "move in", "house"], "🏡", 3],
+  [["养猫", "猫咪", "adopt a cat", "cat", "kitten"], "🐱", 3],
+  [["养狗", "狗狗", "adopt a dog", "dog", "puppy"], "🐶", 3],
+  [["潜水", "scuba", "dive", "diving", "snorkel"], "🤿", 3],
+  [["滑雪", "ski", "snowboard"], "🎿", 3],
+  [["自驾", "road trip"], "🚗", 3],
+  [["出国", "国外", "abroad", "overseas", "欧洲", "europe", "环球"], "🌍", 3],
+  [["旅行", "旅游", "travel", "trip", "vacation", "度假", "holiday"], "✈️", 3],
+  [["游轮", "cruise"], "🛳️", 3],
+  [["海边", "沙滩", "海滩", "看海", "beach", "ocean", "sea", "seaside"], "🌊", 2],
+  [["冲浪", "surf"], "🏄", 2],
+  [["露营", "camp", "camping", "tent"], "⛺", 2],
+  [["徒步", "爬山", "登山", "hike", "hiking", "mountain", "trail"], "🥾", 2],
+  [["日出", "sunrise"], "🌅", 2],
+  [["日落", "夕阳", "sunset"], "🌇", 2],
+  [["星星", "看星", "stargazing", "stars", "milky way", "银河", "流星"], "🌠", 2],
+  [["温泉", "hot spring", "onsen", "spa"], "♨️", 2],
+  [["雪", "snow"], "❄️", 2],
+  [["演唱会", "concert", "festival", "音乐节"], "🎤", 2],
+  [["游乐园", "乐园", "amusement", "theme park", "过山车", "roller coaster"], "🎢", 2],
+  [["音乐剧", "话剧", "musical", "broadway", "theater", "theatre", "show"], "🎭", 2],
+  [["动物园", "zoo"], "🦁", 2],
+  [["水族馆", "aquarium"], "🐠", 2],
+  [["钓鱼", "fishing"], "🎣", 2],
+  [["纹身", "tattoo"], "🖋️", 2],
+  [["电影", "movie", "film", "cinema"], "🎬", 1],
+  [["野餐", "picnic"], "🧺", 1],
+  [["火锅", "hotpot", "hot pot"], "🍲", 1],
+  [["寿司", "sushi"], "🍣", 1],
+  [["烧烤", "bbq", "barbecue"], "🍖", 1],
+  [["奶茶", "boba", "bubble tea"], "🧋", 1],
+  [["咖啡", "coffee", "cafe", "café"], "☕", 1],
+  [["蛋糕", "烘焙", "bake", "baking", "cake", "cookie"], "🧁", 1],
+  [["做饭", "下厨", "cook", "cooking", "recipe"], "🍳", 1],
+  [["餐厅", "大餐", "吃", "restaurant", "dinner", "brunch", "eat", "food"], "🍽️", 1],
+  [["喝酒", "wine", "红酒", "cocktail", "酒吧", "bar"], "🍷", 1],
+  [["博物馆", "美术馆", "museum", "gallery", "exhibit", "展"], "🏛️", 1],
+  [["烟花", "fireworks"], "🎆", 1],
+  [["拍照", "照片", "photo", "photoshoot", "picture"], "📸", 1],
+  [["游泳", "swim"], "🏊", 1],
+  [["骑车", "自行车", "bike", "cycling"], "🚲", 1],
+  [["跳舞", "dance", "dancing"], "💃", 1],
+  [["唱歌", "ktv", "karaoke"], "🎤", 1],
+  [["游戏", "game", "gaming", "switch"], "🎮", 1],
+  [["拼图", "puzzle", "乐高", "lego"], "🧩", 1],
+  [["看书", "读书", "book", "read"], "📚", 1],
+  [["花", "flower", "bouquet"], "💐", 1],
+  [["公园", "park", "散步", "walk"], "🌳", 1],
+  [["健身", "gym", "workout", "跑步", "run"], "💪", 1],
+  [["瑜伽", "yoga"], "🧘", 1],
+  [["情侣装", "matching"], "👕", 1],
+  [["手工", "diy", "craft"], "✂️", 1],
+  [["学", "learn", "class", "lesson", "课"], "📖", 2],   // general, so last
+];
+// Size words push the effort up or down.
+const BIG_WORDS = ["一周", "一个月", "week", "month", "出国", "abroad", "overseas", "long"];
+const SMALL_WORDS = ["在家", "at home", "今晚", "tonight", "一起看", "周末", "weekend"];
+// Chinese: substring. English: whole words (plural ok), so "vacation" isn't "cat".
+const wordRe = {};
+function hasWord(t, w) {
+  if (!/^[a-z0-9 '\-]+$/.test(w)) return t.includes(w);
+  const re = wordRe[w] || (wordRe[w] = new RegExp(`(^|[^a-z])${w.replace(/[-]/g, "\\-")}(s|es)?([^a-z]|$)`));
+  return re.test(t);
+}
+function guessWish(text) {
+  const t = text.toLowerCase();
+  let emoji = null, effort = 0;
+  for (const [words, e, eff] of WISH_RULES) {
+    if (words.some(w => hasWord(t, w))) { if (!emoji) emoji = e; effort = Math.max(effort, eff); }
+  }
+  if (!effort) effort = 2;
+  if (BIG_WORDS.some(w => hasWord(t, w))) effort = 3;
+  else if (SMALL_WORDS.some(w => hasWord(t, w)) && effort === 2 && !emoji) effort = 1;
+  return { emoji: emoji || "💫", effort };
+}
+const EFFORT = { 1: { label: "轻松", dot: "🟢" }, 2: { label: "要安排", dot: "🟡" }, 3: { label: "大计划", dot: "🔴" } };
+
+function opAddWish(text) {
+  const g = guessWish(text);
+  const w = { id: Math.random().toString(36).slice(2, 10), text: text.slice(0, 80), emoji: g.emoji, effort: g.effort,
+    by: me(), added: todayKey(), done: null };
+  doOp(s => { if (!s.wishes.some(x => x.id === w.id)) s.wishes.push(clone(w)); }, `Wish: ${w.emoji} ${w.text}`);
+  return w;
+}
+function opEditWish(id, changes, label) {
+  doOp(s => { const w = s.wishes.find(x => x.id === id); if (w) Object.assign(w, changes); }, label || `Edit wish ${id}`);
+}
+function opDeleteWish(id) {
+  doOp(s => { s.wishes = s.wishes.filter(x => x.id !== id); }, `Delete wish ${id}`);
+}
+
+// Open wishes: easiest first (then oldest). Come-true wishes below, newest first.
+function sortedWishes(s) {
+  const open = s.wishes.filter(w => !w.done).sort((a, b) => a.effort - b.effort || (a.added < b.added ? -1 : 1));
+  const done = s.wishes.filter(w => w.done).sort((a, b) => (a.done < b.done ? 1 : -1));
+  return { open, done };
+}
+
+function wishItem(w) {
+  const toggle = e => {
+    const now = !w.done;
+    opEditWish(w.id, { done: now ? todayKey() : null, doneBy: now ? me() : null },
+      `${now ? "Wish came true" : "Wish reopened"}: ${w.emoji} ${w.text}`);
+    if (now) { burst(e.clientX, e.clientY, [w.emoji, "✨", "💕", "🎉"], 12, 90); toast(`愿望实现啦 ${w.emoji} ✨`); }
+  };
+  const eff = EFFORT[w.effort] || EFFORT[2];
+  return h("li", { class: "wish" + (w.done ? " done" : "") + " e" + w.effort },
+    h("button", { class: "wish-emoji", title: "改 emoji / 难度", onclick: () => openWishEditor(w.id) }, w.emoji),
+    h("div", { class: "wish-body", onclick: () => openWishEditor(w.id) },
+      h("div", { class: "wish-text" }, w.text),
+      h("div", { class: "wish-meta" },
+        h("span", { class: "who p" + w.by }, `${state.people[w.by] || "?"} 想的`),
+        w.done ? h("span", { class: "muted" }, ` · ${fmtDay(w.done)} 实现 ✨`) : h("span", { class: "effort e" + w.effort }, `${eff.dot} ${eff.label}`)),
+    ),
+    h("button", { class: "wish-check" + (w.done ? " on" : ""), "aria-pressed": String(!!w.done),
+      "aria-label": w.done ? "标记为未实现" : "标记为实现了", onclick: toggle }, w.done ? "✓" : ""),
+  );
+}
+
+function renderWishes() {
+  const { open, done } = sortedWishes(state);
+  $("wishOpen").replaceChildren(...(open.length ? open.map(wishItem)
+    : [h("li", { class: "wish-empty" }, "还没有愿望，写下第一个想一起做的事吧 💫")]));
+  $("wishDone").replaceChildren(...done.map(wishItem));
+  $("wishDoneTitle").hidden = !done.length;
+  $("wishCount").textContent = done.length ? `已实现 ${done.length} / ${state.wishes.length}` : "";
+}
+
+let wishEditing = null;
+function openWishEditor(id) {
+  const w = state.wishes.find(x => x.id === id);
+  if (!w) return;
+  wishEditing = id;
+  $("wishEditText").value = w.text;
+  $("wishEditEmoji").value = w.emoji;
+  $("wishEditEffort").replaceChildren(...[1, 2, 3].map(e =>
+    h("option", { value: String(e), selected: w.effort === e }, `${EFFORT[e].dot} ${EFFORT[e].label}`)));
+  $("wishDialog").showModal();
+}
+function wireWishes() {
+  $("wishForm").onsubmit = e => {
+    e.preventDefault();
+    const text = $("wishInput").value.trim();
+    if (!text) return;
+    const w = opAddWish(text);
+    $("wishInput").value = "";
+    setStatus(`加入愿望清单 ${w.emoji}`);
+  };
+  $("wishSave").onclick = () => {
+    const w = state.wishes.find(x => x.id === wishEditing);
+    if (w) {
+      const text = $("wishEditText").value.trim() || w.text, emoji = $("wishEditEmoji").value.trim() || w.emoji;
+      const effort = Number($("wishEditEffort").value) || w.effort;
+      if (text !== w.text || emoji !== w.emoji || effort !== w.effort) opEditWish(w.id, { text: text.slice(0, 80), emoji, effort });
+    }
+    $("wishDialog").close();
+  };
+  $("wishDelete").onclick = () => {
+    const w = state.wishes.find(x => x.id === wishEditing);
+    if (w && confirm(`删除愿望 “${w.text}”？`)) { opDeleteWish(w.id); $("wishDialog").close(); }
+  };
 }
 
 // ---------- holidays (computed here: Chinese lunar, couples, US) ----------
@@ -1465,6 +1646,7 @@ $("missCard").onclick = e => {
   setStatus(`Sent 💗 to ${state.people[1 - me()]}`);
 };
 wireSettings();
+wireWishes();
 
 $("signInBtn").onclick = doSignIn;
 $("signInDialog").addEventListener("cancel", e => e.preventDefault());

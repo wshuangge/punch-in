@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-version="20261219021421">
+<html lang="en" data-version="20261219175145">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&display=swap">
-  <link rel="stylesheet" href="style.css?v=20261219021421">
+  <link rel="stylesheet" href="style.css?v=20261219175145">
 </head>
 <body>
   <header class="top">
@@ -54,12 +54,31 @@
     <main id="board" class="board"></main>
   </div>
 
+  <!-- Wish list: things to do together -->
+  <div id="tab-wish" class="tab" hidden>
+    <section class="wish-card">
+      <div class="wish-head">
+        <h2>我们的愿望清单 💫</h2>
+        <span id="wishCount" class="muted"></span>
+      </div>
+      <form id="wishForm" class="wish-add">
+        <input id="wishInput" maxlength="80" placeholder="想一起做的事… 比如：去海边看日落" autocomplete="off" aria-label="New wish">
+        <button class="primary" type="submit">许愿</button>
+      </form>
+      <p class="hint">按难度排序：🟢 轻松 · 🟡 要安排 · 🔴 大计划（点愿望可以改）</p>
+      <ul id="wishOpen" class="wish-list"></ul>
+      <h3 id="wishDoneTitle" class="wish-done-title" hidden>已实现 ✨</h3>
+      <ul id="wishDone" class="wish-list"></ul>
+    </section>
+  </div>
+
   <p id="status" class="status" role="status"></p>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
   <nav class="tabbar" aria-label="Sections">
     <button data-tab="home" class="active"><span class="tab-ico">🏠</span>Home</button>
     <button data-tab="cal"><span class="tab-ico">📅</span>Calendar</button>
+    <button data-tab="wish"><span class="tab-ico">💫</span>愿望</button>
     <button data-tab="settings"><span class="tab-ico">⚙️</span>Settings</button>
   </nav>
 
@@ -90,6 +109,22 @@
       <p class="hint">可以多选，点一下选中，再点取消</p>
       <div id="pickChoices" class="pick-grid"></div>
       <div class="dialog-actions"><button value="close" class="primary">好了 ✨</button></div>
+    </form>
+  </dialog>
+
+  <!-- Edit a wish -->
+  <dialog id="wishDialog">
+    <form method="dialog" class="settings">
+      <h2>编辑愿望</h2>
+      <div class="add-row">
+        <input id="wishEditEmoji" class="emoji-input" maxlength="8" aria-label="Emoji">
+        <input id="wishEditText" maxlength="80" aria-label="Wish">
+      </div>
+      <div class="add-row"><label>难度 <select id="wishEditEffort"></select></label></div>
+      <div class="dialog-actions wish-actions">
+        <button type="button" id="wishDelete" class="pill ghost">删除</button>
+        <button type="button" id="wishSave" class="primary">保存</button>
+      </div>
     </form>
   </dialog>
 
@@ -176,8 +211,8 @@
     </form>
   </dialog>
 
-  <script src="firebase-config.js?v=20261219021421"></script>
-  <script src="app.js?v=20261219021421"></script>
-  <script type="module" src="backend.js?v=20261219021421"></script>
+  <script src="firebase-config.js?v=20261219175145"></script>
+  <script src="app.js?v=20261219175145"></script>
+  <script type="module" src="backend.js?v=20261219175145"></script>
 </body>
 </html>

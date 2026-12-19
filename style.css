@@ -304,7 +304,7 @@ code { font-size: .9em; background: var(--line); padding: 1px 5px; border-radius
   position: fixed; left: 50%; transform: translateX(-50%);
   bottom: max(12px, env(safe-area-inset-bottom)); z-index: 5;
   width: min(528px, calc(100vw - 24px));
-  display: grid; grid-template-columns: repeat(3, 1fr);
+  display: grid; grid-template-columns: repeat(4, 1fr);
   background: color-mix(in srgb, var(--card) 92%, transparent);
   backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
   border: 1.5px solid var(--line); border-radius: 24px; box-shadow: var(--shadow);
@@ -491,3 +491,27 @@ dialog.signin { text-align: center; width: min(380px, calc(100vw - 32px)); paddi
 .emoji.picked { cursor: pointer; white-space: nowrap; }
 .emoji.picked.many { font-size: 1.05rem; letter-spacing: -2px; }
 .emoji.picked small { font-size: .6rem; font-weight: 700; color: var(--muted); letter-spacing: 0; margin-left: 2px; }
+
+/* ---------- wish list ---------- */
+.wish-card { background: var(--card); border: 2.5px solid var(--p1); border-radius: var(--radius); padding: 16px; box-shadow: var(--shadow); }
+.wish-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.wish-head h2 { margin: 0; font-size: 1.2rem; color: var(--p1); }
+.wish-add { display: flex; gap: 8px; margin: 12px 0 4px; }
+.wish-add input { flex: 1; min-width: 0; border: 2px solid var(--line); background: var(--bg2); border-radius: 14px; padding: 10px 12px; }
+.wish-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 8px; }
+.wish { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1.5px solid var(--line); border-radius: 16px; background: var(--bg2); }
+.wish-emoji { font-size: 1.7rem; width: 44px; height: 44px; border-radius: 14px; border: 0; background: var(--card); flex: none; }
+.wish-body { flex: 1; min-width: 0; cursor: pointer; }
+.wish-text { font-weight: 600; overflow-wrap: anywhere; }
+.wish-meta { font-size: .78rem; margin-top: 2px; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.wish-meta .who { font-weight: 700; }
+.wish-meta .who.p0 { color: var(--p0); }
+.wish-meta .who.p1 { color: var(--p1); }
+.effort { padding: 0 7px; border-radius: 999px; background: #fff; border: 1px solid var(--line); color: var(--muted); font-weight: 600; }
+.wish-check { width: 32px; height: 32px; border-radius: 50%; border: 2px solid var(--line); background: var(--card); color: #fff; font-weight: 800; flex: none; }
+.wish-check.on { background: var(--green); border-color: var(--green); }
+.wish.done { opacity: .75; }
+.wish.done .wish-text { text-decoration: line-through; text-decoration-color: var(--muted); }
+.wish-done-title { margin: 18px 0 0; font-size: .85rem; color: var(--muted); }
+.wish-empty { color: var(--muted); text-align: center; padding: 18px 0; }
+.wish-actions { justify-content: space-between; }
