@@ -22,7 +22,8 @@ const DEFAULT_STATE = {
   emails: [null, null],
   together: null, // "YYYY-MM-DD" you got together: drives the big heart
   tasks: [
-    { id: "gym", name: "健身", emoji: "💪", target: 1, owner: "both", periodSkip: true }, // 🩸 day counts as done
+    // perWeek: a weekly goal (Mon–Sun) instead of every day; 🩸 days count as one
+    { id: "gym", name: "健身", emoji: "💪", target: 1, owner: "both", periodSkip: true, perWeek: 5 },
     { id: "veg", name: "蔬菜", emoji: "🥬", target: 1, owner: "both" },
     // kinds: after ticking, pick which ones (emoji); saved in picks[date][person][taskId]
     { id: "fruit", name: "水果", emoji: "🍌", target: 1, owner: "both", kinds: [...FRUIT_KINDS] },
@@ -264,8 +265,13 @@ function notifyPayload() {
   const todayList = ts.map(t => {
     const n = countFor(state, today, m, t.id);
     const rest = n < t.target && excused(state, today, m, t);
-    return { emoji: rest ? "🩸" : t.emoji, name: rest ? `${t.name}（生理期休息）` : pickLabel(today, m, t),
-      done: doneOn(state, today, m, t), n: t.repeat ? n : 0, streak: streak(state, m, t, today) };
+    let name = rest ? `${t.name}（生理期休息）` : pickLabel(today, m, t);
+    if (t.perWeek) {
+      const ws = weekStreak(state, m, t, today);
+      name += ` · 本周 ${weekCount(state, m, t, today)}/${t.perWeek}${ws ? ` · 🔥${ws}周` : ""}`;
+    }
+    return { emoji: rest ? "🩸" : t.emoji, name, done: doneOn(state, today, m, t), n: t.repeat ? n : 0,
+      streak: t.perWeek ? 0 : streak(state, m, t, today), weekly: !!t.perWeek };
   });
   // Days in a row this person finished everything (counting today only once it's finished).
   const allDone = d => dayProgress(state, d, m) >= 1;
@@ -273,7 +279,7 @@ function notifyPayload() {
   while (mine < 3650 && allDone(d)) { mine++; d = addDays(d, -1); }
   return {
     avatar: state.avatars[m], just, today: todayList,
-    done: todayList.filter(x => x.done).length, total: todayList.length,
+    done: todayList.filter(x => x.done && !x.weekly).length, total: todayList.filter(x => !x.weekly).length,
     streak: mine, duo: duoStreak(state, today), partner: state.people[1 - m],
   };
 }
@@ -619,7 +625,28 @@ const doneOn = (s, date, p, t) => countFor(s, date, p, t.id) >= t.target || excu
 function tasksFor(s, person) {
   return s.tasks.filter(t => t.owner === "both" || t.owner === person);
 }
+// Every-day todos (the ones that make up "all done" for a day).
+const dailyTasks = (s, person) => tasksFor(s, person).filter(t => !t.perWeek);
+
+// ----- weekly goals (perWeek), weeks run Monday–Sunday -----
+const weekStart = date => addDays(date, -((parseKey(date).getDay() + 6) % 7));
+function weekCount(s, p, t, date) {
+  const start = weekStart(date);
+  let n = 0;
+  for (let i = 0; i < 7; i++) if (doneOn(s, addDays(start, i), p, t)) n++;
+  return n;
+}
+// Weeks in a row the goal was met. The current week counts once it's met;
+// an unfinished current week doesn't break the streak.
+function weekStreak(s, p, t, date) {
+  let w = weekStart(date), n = 0;
+  if (weekCount(s, p, t, w) >= t.perWeek) n++;
+  for (w = addDays(w, -7); n < 520 && weekCount(s, p, t, w) >= t.perWeek; w = addDays(w, -7)) n++;
+  return n;
+}
+
 function streak(s, person, task, endDate) {
+  if (task.perWeek) return weekStreak(s, person, task, endDate);
   const done = d => doneOn(s, d, person, task);
   let d = done(endDate) ? endDate : addDays(endDate, -1);
   let n = 0;
@@ -627,7 +654,7 @@ function streak(s, person, task, endDate) {
   return n;
 }
 function dayProgress(s, date, person) {
-  const ts = tasksFor(s, person);
+  const ts = dailyTasks(s, person);
   if (!ts.length) return 0;
   return ts.reduce((a, t) => a + (doneOn(s, date, person, t) ? 1 : Math.min(1, countFor(s, date, person, t.id) / t.target)), 0) / ts.length;
 }
@@ -1021,14 +1048,14 @@ function renderBoard(board, date) {
   board.replaceChildren();
   const m = me();
   for (const p of [m, 1 - m]) {
-    const ts = tasksFor(state, p);
-    const doneCount = ts.filter(t => doneOn(state, date, p, t)).length;
-    const allDone = ts.length && doneCount === ts.length;
+    const ts = tasksFor(state, p), daily = dailyTasks(state, p);
+    const doneCount = daily.filter(t => doneOn(state, date, p, t)).length;
+    const allDone = daily.length && doneCount === daily.length;
     const card = h("section", { class: "card p" + p + (allDone ? " all-done" : "") },
       h("header", {},
         h("h2", {}, h("span", { class: "card-avatar" }, avatarEl(p, "mini", exprFor(dayProgress(state, date, p)))), state.people[p],
           p === m ? h("span", { class: "you" }, "you") : null),
-        h("span", { class: "score" }, allDone ? "All done 🎉" : `${doneCount}/${ts.length}`),
+        h("span", { class: "score" }, allDone ? "All done 🎉" : `${doneCount}/${daily.length}`),
       ),
       h("ul", { class: "tasks" }, ts.map(t => taskRow(p, t, date))),
       ts.length ? null : h("p", { class: "hint" }, "Nothing here yet. Add a todo in Settings ✨"),
@@ -1064,7 +1091,13 @@ function taskRow(p, t, date) {
           onclick: e => { e.stopPropagation(); openPicker(date, p, t); } },
           picksFor(state, date, p, t.id).join("") || "＋选") : null,
         resting && !ticked ? h("span", { class: "rest-tag" }, "生理期休息") : null,
-        s >= 2 ? h("span", { class: "streak", title: `${s}-day streak` }, `🔥${s}`) : null),
+        t.perWeek ? (() => {
+          const c = weekCount(state, p, t, date);
+          return h("span", { class: "week-chip" + (c >= t.perWeek ? " met" : ""), title: `每周至少 ${t.perWeek} 次` }, `本周 ${c}/${t.perWeek}`);
+        })() : null,
+        t.perWeek
+          ? (s >= 1 ? h("span", { class: "streak", title: `连续 ${s} 周达标` }, `🔥${s}周`) : null)
+          : (s >= 2 ? h("span", { class: "streak", title: `${s}-day streak` }, `🔥${s}`) : null)),
       t.repeat
         ? (n ? h("span", { class: "count tally" }, `×${n}`) : h("span", { class: "check plus" }, "+"))
         : multi
@@ -1150,6 +1183,9 @@ function renderSettings() {
       h("label", { class: "check-label", title: "Count every time, e.g. 💩" },
         h("input", { type: "checkbox", checked: !!t.repeat,
           onchange: e => opEditTask(t.id, { repeat: e.target.checked, target: 1 }) }), "🔁 repeats"),
+      h("label", { class: "check-label", title: "留空 = 每天都要做" }, "每周",
+        h("input", { type: "number", min: 1, max: 7, class: "num", value: t.perWeek || "", placeholder: "每天",
+          onchange: e => { const v = parseInt(e.target.value, 10); opEditTask(t.id, { perWeek: v >= 1 && v <= 7 ? v : null }); } }), "次"),
       h("select", { "aria-label": "For", onchange: e => opEditTask(t.id, { owner: parseOwner(e.target.value) }) },
         ownerOptions(t.owner)),
       h("span", { class: "row-btns" },
